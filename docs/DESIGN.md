@@ -1,0 +1,62 @@
+# 맥 메뉴 막대 사용량 위젯 — 설계 계약
+
+Two menu bar apps, **ClaudeUsageBar** and **CodexUsageBar**, built from one Swift package with a shared `UsageCore`.
+Approved mockup: `docs/design-mockup.html` (open in a browser; plan switcher at the top). Screen captures: `docs/captures/*.png`, source `docs/macbook-capture.html`.
+Shared types are in `Sources/UsageCore/Model.swift`. Do not change their public shape without telling the main session.
+
+## Platform
+- macOS 14+, SwiftPM, Command Line Tools only (no Xcode, no WidgetKit, no asset catalogs). AppKit + SwiftUI.
+- Each app is `LSUIElement` (no Dock icon). One `NSStatusItem` per app.
+- Swift language mode 5 (set in Package.swift). Tests use swift-testing (`import Testing`), not XCTest.
+
+## Menu bar item (NSStatusItem)
+- Height 22 pt content. Fixed width: **98 pt** default, **56 pt** narrow (user toggle in the right-click menu). Width never changes with data.
+- Layout left→right: mark (14 pt) then up to two rows. Each row 10 pt tall, 2 pt gap: label column 14 pt (9 pt medium), bar 28×3 pt, value column 24 pt (9 pt semibold, tabular digits, right aligned).
+- One row only: single row 14 pt tall, value 11 pt, vertically centred, same total width.
+- Narrow: mark + one row, laid out as label+bar on top (9 pt) and value centred underneath (12 pt).
+- Marks are **coloured** (not template images) and the same visual size:
+  - Claude: pixel critter, body `#D97757`, eyes `#1a1410`. SVG path (24-unit box) `M5 6h14v2h1v6h-1v2H5v-2H4V8h1zM7.5 9v3h1.5V9zM15 9v3h1.5V9zM5.5 16h1.5v3H5.5zM8 16h1.5v3H8zM14.5 16H16v3h-1.5zM17 16h1.5v3H17z` drawn with viewBox `3.5 4 17 17` (cropped so it matches Codex's size), eyes drawn as `M7.5 9h1.5v3H7.5zM15 9h1.5v3H15z` in the eye colour.
+  - Codex: glyph path from `docs/design-mockup.html` (`const CODEX=`), viewBox `0 0 24 24`, linear gradient top-left→bottom-right `#B1A7FF` → `#7A9DFF` (0.5) → `#3941FF`.
+  - Rendering SVG strings through `NSImage(data:)` works on this Mac (verified, gradients included); set `image.size` explicitly.
+- Text colour follows the menu bar appearance (`NSStatusBarButton.effectiveAppearance`): light `#172033`, dark `#f3f6fb`. Track: light `#17203326`, dark `#f3f6fb30`.
+- Bar fill by **remaining** %: >50 green, ≤50 amber, ≤20 red. Tokens light/dark: green `#18864b`/`#47c77d`, amber `#c27612`/`#e6a842`, red `#c53532`/`#ff716c`.
+- A row whose remaining ≤20 % shows the countdown to reset in its value slot instead of % (default width only): `42분`, `3시간`, `2일`. % stays in the tooltip, accessibility label and popover.
+- Error states keep the last good rows and put a small glyph under the mark: stale `◷`, error `×`, rate-limited `Ⅱ`. With no data at all the rows area shows a short word: `로그인`, `설정`, `한도 없음`.
+- Accessibility label (also the tooltip): `Claude 사용량, Max(5x), 5시간 64% 남음, 여유, 42분 후 초기화, 주간 전체 49% 남음, 주의, 2일 2시간 후 초기화`.
+
+### Which windows go in the menu bar
+- **Claude**: if a `5h` window exists (plans below Ultra) → exactly two rows, top `5h`, bottom `weekly`. If there is no `5h` (Ultra) → top `weekly`, bottom `weekly-Fable`. Never any other window, never a `+N` cue. Order is fixed, not sorted. Narrow: the one of those two with less remaining.
+- **Codex**: all returned windows sorted by remaining ascending (tie: later reset first, then id). Top two shown (narrow: one). Hidden count shown as `+N` under the mark (mark shrinks to 12 pt when a cue is present).
+
+## Popover (left click)
+- Transient `NSPopover`, ~320 pt wide, SwiftUI content, closes on outside click / Esc.
+- Header: mark 18 pt, `Claude 사용량` / `Codex 사용량`, plan badge (raw string, ellipsised, never wraps), `•••` (opens the same menu), `×`.
+- Order: Claude = menu bar windows first (in menu bar order) then the rest; Codex = sorted as above. Every returned window gets a meter: name, state word + glyph (`여유`, `△ 주의`, `! 임박`, `× 소진`), big remaining %, 5 pt bar, `초기화 42분 후 · 오늘 19:16`.
+- Extras lines under the meters. Footer: `방금 확인` / `마지막 확인 8분 전` and a `새로고침` button.
+- State callouts at the top with the action to take (see mockup texts): 업데이트 지연, 조회 오류, 로그인 필요 (`Claude Code에서 로그인하세요` + button), 요청 제한 (`2분 후 자동 재시도`), 처음 설정 (Claude: Keychain/CLI login guidance; Codex: `Codex를 찾을 수 없습니다…`).
+- Plan or window-set change (compare plan + set of window ids) after the first successful read → one-time notice `Ultra 요금제로 변경됨 · 한도 2개`, dismissable. First read is just the baseline.
+
+## Right-click menu (also from `•••`)
+새로고침 (⌘R) · 메뉴 막대 폭: 기본 / 좁게 · 바탕화면 카드 표시 (default off) · 로그인 시 열기 (SMAppService.mainApp) · 구분선 · 종료 (⌘Q). Settings persist in UserDefaults.
+
+## Desktop card (v1, off by default)
+A small non-activating floating `NSPanel` at desktop level showing the same SwiftUI content as the popover (without header buttons), draggable, position remembered.
+
+## Refresh policy
+- Poll every **180 s** (60 s caused 429s). Manual refresh allowed but not faster than 30 s.
+- On `rateLimited(retryAfter)` use it if >0, else back off 180 → 360 → 720 s (cap 15 min); reset after a success.
+- Errors keep the last snapshot visible, marked stale after 2 missed polls.
+- Wake from sleep → refresh once.
+
+## Data sources
+- `ClaudeSource` (`Sources/UsageCore/Claude/`): read-only. Token from macOS Keychain generic password service `Claude Code-credentials` via `/usr/bin/security find-generic-password -s "Claude Code-credentials" -w`, JSON key `claudeAiOauth.accessToken` (+ `expiresAt` ms). **Never refresh, never write the Keychain, never log the token.** On this Mac the item currently has no `claudeAiOauth` (only Claude desktop app entries) → `needsSetup("Claude Code CLI에서 로그인하면 사용량을 읽을 수 있습니다. 터미널에서 claude 실행 후 /login")`.
+  - `GET https://api.anthropic.com/api/oauth/usage`, headers `Authorization: Bearer …`, `anthropic-beta: oauth-2025-04-20`. Fields: `five_hour{utilization,resets_at}`, `seven_day{…}`, `seven_day_sonnet` (legacy fallback), `limits[]` (`kind` `weekly_all` / `weekly_scoped` with `percent`, `resets_at`, `scope.model.display_name`), `extra_usage.is_enabled`.
+  - `GET https://api.anthropic.com/api/oauth/profile` → `organization.plan_display_name` + `rate_limit_tier` (`…max_5x` → `Max(5x)`, `…max_20x` → `Max(20x)`; Ultra stays `Ultra`). Re-read every 6 h and whenever the returned window-id set changes.
+  - Reference implementation (Python, Windows): `widget.pyw` lines 7880–8030 in the claude-usage-widget-WinOS repo.
+- `CodexSource` (`Sources/UsageCore/Codex/`): spawn `codex app-server` (stdio JSON-lines JSON-RPC). Find the binary in: `$PATH`, `/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex`, `/Applications/Codex.app/Contents/Resources/codex`, `/opt/homebrew/bin/codex`, `/usr/local/bin/codex`, `~/.local/bin/codex`. Not found → `needsSetup`.
+  - `initialize` {clientInfo{name,title,version}, capabilities{experimentalApi:true}} → notify `initialized` → `account/rateLimits/read` (params null). Timeout 15 s, always terminate the process.
+  - Result: `rateLimits{primary,secondary{usedPercent, windowDurationMins, resetsAt(epoch s)}, credits{hasCredits,unlimited,balance}, planType, limitId}`, `rateLimitsByLimitId{<id>: same shape}`, `rateLimitResetCredits.availableCount`.
+  - `planType` is shown **raw** (this Mac returns `prolite`, which only has a weekly window). Unknown values pass through unchanged.
+
+## Not in v1
+Pets, opacity/scale, mini mode (v1.1), notifications, auto token refresh.

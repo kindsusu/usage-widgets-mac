@@ -1,0 +1,129 @@
+<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8"><title>맥북 화면 시안</title>
+<style>
+:root{--text:#172033;--muted:#5e6b7d;--track:#dfe6ef;--green:#18864b;--amber:#c27612;--red:#c53532;--paper:#fbfcfd;--line:#e3e8ef;--soft:#eef2f6}
+.dark{--text:#f3f6fb;--muted:#aeb8c7;--track:#3a4558;--green:#47c77d;--amber:#e6a842;--red:#ff716c;--paper:#232a36;--line:#3a4352;--soft:#2c3442}
+*{box-sizing:border-box}html,body{margin:0}
+body{font:13px/1.4 -apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo",sans-serif;-webkit-font-smoothing:antialiased}
+.screen{position:relative;width:1512px;height:982px;overflow:hidden;color:var(--text);
+ background:linear-gradient(160deg,#cfd9e6 0%,#9fb4cc 38%,#7d93b3 62%,#56688a 100%)}
+.dark.screen{background:linear-gradient(160deg,#27324a 0%,#1b2336 45%,#121827 75%,#0b0f19 100%)}
+.screen:before{content:"";position:absolute;inset:0;background:radial-gradient(1200px 600px at 75% 110%,#ffffff40,transparent 60%),radial-gradient(900px 500px at 10% -10%,#ffffff55,transparent 60%)}
+.dark.screen:before{background:radial-gradient(1000px 500px at 80% 110%,#5a6fa040,transparent 60%),radial-gradient(800px 400px at 10% -10%,#7a5aa030,transparent 60%)}
+.bar{position:absolute;top:0;left:0;right:0;height:37px;display:flex;align-items:center;padding:0 12px 0 18px;
+ background:#f5f7fab8;backdrop-filter:blur(30px);color:#172033;font-size:13px}
+.dark .bar{background:#1a1f2ab8;color:#f3f6fb}
+.bar .left{display:flex;align-items:center;gap:20px}.bar .left b{font-weight:700}
+.bar .apple{width:14px;height:17px}
+.notch{position:absolute;top:0;left:50%;width:188px;height:37px;margin-left:-94px;background:#000;border-radius:0 0 11px 11px;z-index:5}
+.right{margin-left:auto;display:flex;align-items:center;gap:6px}
+.sys{display:flex;align-items:center;gap:16px;margin-left:8px}.sys svg{display:block}
+.clock{font-variant-numeric:tabular-nums;margin-left:2px}
+.item{display:inline-flex;align-items:center;justify-content:flex-start;width:98px;height:22px;gap:4px;padding:0 3px;border-radius:5px;flex:none}
+.item.on{background:#6b7a8a33}.dark .item.on{background:#ffffff26}
+.narrow .item{width:56px;gap:2px;padding:0 2px}
+.mk{width:14px;display:grid;place-items:center}.mk svg{width:14px;height:14px;display:block}
+.rows{display:grid;gap:2px}
+.row{display:grid;grid-template-columns:14px 28px 24px;align-items:center;gap:3px;height:10px}
+.row .l{font:500 9px/10px -apple-system,"Apple SD Gothic Neo";white-space:nowrap}
+.row strong{font:600 9px/10px -apple-system,"Apple SD Gothic Neo";font-variant-numeric:tabular-nums;text-align:right}
+.trk{height:3px;border-radius:2px;background:var(--track);overflow:hidden}.trk i{display:block;height:100%;background:var(--green)}
+[data-l=warn] .trk i{background:var(--amber)}[data-l=low] .trk i{background:var(--red)}
+.one .row{height:14px}.one .row strong{font-size:11px;line-height:14px}
+.narrow .row{grid-template-columns:12px 20px;grid-template-rows:9px 12px;gap:1px 2px;height:22px}
+.narrow .row strong{grid-column:1/-1;text-align:center;font-size:10px;line-height:12px}
+/* bar colors use menu bar text color for neutrals */
+.bar .trk{background:#17203326}.dark .bar .trk{background:#f3f6fb30}
+/* window + dock */
+.win{position:absolute;left:150px;top:120px;width:760px;height:520px;border-radius:12px;background:#f6f7f9;box-shadow:0 30px 70px #0b142540,0 0 0 .5px #0003;overflow:hidden}
+.dark .win{background:#1e232d;box-shadow:0 30px 70px #000a,0 0 0 .5px #fff2}
+.win .tb{height:46px;display:flex;align-items:center;gap:8px;padding:0 16px;border-bottom:1px solid #0000000f}.dark .win .tb{border-color:#ffffff12}
+.win .tb i{width:12px;height:12px;border-radius:50%;background:#ff5f57}.win .tb i+i{background:#febc2e}.win .tb i+i+i{background:#28c840}
+.win .tb span{margin-left:14px;font-weight:600;color:#5e6b7d}.dark .win .tb span{color:#aeb8c7}
+.win .body{display:grid;grid-template-columns:180px 1fr;height:calc(100% - 46px)}
+.win .side{background:#eceef2;padding:14px}.dark .win .side{background:#191d26}
+.win .side div{height:10px;border-radius:5px;background:#0000001a;margin:12px 0}.dark .win .side div{background:#ffffff14}
+.win .main{padding:22px}.win .main div{height:12px;border-radius:6px;background:#0000000f;margin:14px 0}.dark .win .main div{background:#ffffff0d}
+.dock{position:absolute;bottom:8px;left:50%;transform:translateX(-50%);display:flex;gap:10px;padding:8px 10px;border-radius:22px;background:#ffffff59;backdrop-filter:blur(20px);box-shadow:0 0 0 .5px #ffffff80,0 10px 30px #0002}
+.dark .dock{background:#ffffff1a;box-shadow:0 0 0 .5px #ffffff30}
+.dock i{width:54px;height:54px;border-radius:13px;display:block}
+/* popover */
+.pop{position:absolute;top:44px;width:320px;background:var(--paper);border-radius:14px;padding:14px 16px 12px;color:var(--text);
+ box-shadow:0 18px 50px #0b142540,0 0 0 .5px #00000026;z-index:6}
+.dark .pop{box-shadow:0 18px 50px #000b,0 0 0 .5px #ffffff26}
+.pop:before{content:"";position:absolute;top:-7px;left:var(--ax);width:14px;height:14px;margin-left:-7px;background:var(--paper);transform:rotate(45deg);border-radius:3px 0 0 0;box-shadow:-.5px -.5px 0 #00000026}
+.dark .pop:before{box-shadow:-.5px -.5px 0 #ffffff26}
+.ph{display:flex;align-items:center;gap:7px}.ph svg{width:18px;height:18px}
+.ph h3{margin:0;font-size:15px;font-weight:650;white-space:nowrap}
+.badge{font-size:11px;color:var(--muted);border:1px solid var(--line);border-radius:6px;padding:1px 6px;white-space:nowrap}
+.ph .sp{margin-left:auto;display:flex;gap:2px}.ph .sp span{width:24px;height:24px;display:grid;place-items:center;color:var(--muted);font-size:13px;border-radius:6px}
+.sum{margin:10px 0 2px;font-size:11px;color:var(--muted)}
+.m{padding:8px 0}.m+.m{border-top:1px solid var(--line)}
+.mt{display:flex;align-items:baseline;gap:6px}.mt .n{font-weight:600}.mt .st{font-size:11px;color:var(--muted)}
+.mt strong{margin-left:auto;font-size:17px;font-weight:650;font-variant-numeric:tabular-nums}
+[data-l=warn] .mt .st{color:var(--amber)}[data-l=low] .mt .st,[data-l=low] .mt strong{color:var(--red)}
+.m .trk{height:5px;margin:5px 0 4px;border-radius:3px}
+.rs{font-size:11px;color:var(--muted)}.rs b{color:var(--text);font-weight:600}
+.ex{margin-top:4px;font-size:11px;color:var(--muted)}
+.pf{display:flex;align-items:center;justify-content:space-between;margin-top:6px;padding-top:9px;border-top:1px solid var(--line);font-size:11px;color:var(--muted)}
+.pf span:last-child{border:1px solid var(--line);border-radius:6px;padding:2px 9px;color:var(--text)}
+/* closeup */
+.close{padding:28px 32px;background:#e9edf2;width:1100px}.close h2{font-size:16px;margin:0 0 4px;color:#172033}.close p.c{margin:0 0 16px;color:#5e6b7d;font-size:12px}
+.strips{display:grid;gap:14px}
+.strip{display:flex;align-items:center;gap:14px}.strip .cap{width:170px;font-size:13px;color:#172033;font-weight:600}.strip .cap small{display:block;font-weight:400;color:#5e6b7d}
+.strip .bar{position:relative;height:37px;zoom:2.4;border-radius:6px;padding:0 8px;width:auto}
+.label{position:absolute;font-size:12px;color:#fff;background:#0009;padding:3px 8px;border-radius:6px}
+</style></head><body><div id="root"></div>
+<script>
+const CODEX='M8.086.457a6.105 6.105 0 013.046-.415c1.333.153 2.521.72 3.564 1.7a.117.117 0 00.107.029c1.408-.346 2.762-.224 4.061.366l.063.03.154.076c1.357.703 2.33 1.77 2.918 3.198.278.679.418 1.388.421 2.126a5.655 5.655 0 01-.18 1.631.167.167 0 00.04.155 5.982 5.982 0 011.578 2.891c.385 1.901-.01 3.615-1.183 5.14l-.182.22a6.063 6.063 0 01-2.934 1.851.162.162 0 00-.108.102c-.255.736-.511 1.364-.987 1.992-1.199 1.582-2.962 2.462-4.948 2.451-1.583-.008-2.986-.587-4.21-1.736a.145.145 0 00-.14-.032c-.518.167-1.04.191-1.604.185a5.924 5.924 0 01-2.595-.622 6.058 6.058 0 01-2.146-1.781c-.203-.269-.404-.522-.551-.821a7.74 7.74 0 01-.495-1.283 6.11 6.11 0 01-.017-3.064.166.166 0 00.008-.074.115.115 0 00-.037-.064 5.958 5.958 0 01-1.38-2.202 5.196 5.196 0 01-.333-1.589 6.915 6.915 0 01.188-2.132c.45-1.484 1.309-2.648 2.577-3.493.282-.188.55-.334.802-.438.286-.12.573-.22.861-.304a.129.129 0 00.087-.087A6.016 6.016 0 015.635 2.31C6.315 1.464 7.132.846 8.086.457zm-.804 7.85a.848.848 0 00-1.473.842l1.694 2.965-1.688 2.848a.849.849 0 001.46.864l1.94-3.272a.849.849 0 00.007-.854l-1.94-3.393zm5.446 6.24a.849.849 0 000 1.695h4.848a.849.849 0 000-1.696h-4.848z';
+const CRIT='M5 6h14v2h1v6h-1v2H5v-2H4V8h1zM7.5 9v3h1.5V9zM15 9v3h1.5V9zM5.5 16h1.5v3H5.5zM8 16h1.5v3H8zM14.5 16H16v3h-1.5zM17 16h1.5v3H17z';
+const CLAUDE_EYES='<path fill="#1a1410" d="M7.5 9h1.5v3H7.5zM15 9h1.5v3H15z"/>';
+let gradSeq=0;
+const svg=(app,px)=>{
+  if(app==='codex'){const id='cxg'+(gradSeq++);
+    return `<svg width="${px}" height="${px}" viewBox="0 0 24 24" fill-rule="evenodd" aria-hidden="true"><defs><linearGradient id="${id}" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#B1A7FF"/><stop offset=".5" stop-color="#7A9DFF"/><stop offset="1" stop-color="#3941FF"/></linearGradient></defs><path fill="url(#${id})" d="${CODEX}"/></svg>`}
+  return `<svg width="${px}" height="${px}" viewBox="3.5 4 17 17" fill-rule="evenodd" shape-rendering="crispEdges" aria-hidden="true"><path fill="#D97757" d="${CRIT}"/>${CLAUDE_EYES}</svg>`};
+const W=(id,name,short,rem,min,abs)=>({id,name,short,rem,min,abs});
+const h=r=>W('5h','5시간','5h',r,42,'오늘 19:16'),wk=r=>W('weekly','주간 전체','주',r,3015,'월요일 17:45'),sc=(m,r)=>W('weekly-'+m,'주간 · '+m,m[0],r,4260,'화요일 14:30');
+const P={claude:{'Pro':[h(18),wk(68)],'Max(5x)':[h(64),wk(49),sc('Sonnet',27)],'Max(20x)':[h(78),wk(58),sc('Fable',14)],'Ultra':[wk(38),sc('Fable',73)]},
+ codex:{'prolite':[wk(45)],'plus':[h(58),wk(34)],'pro':[h(70),wk(55),W('bucket','주간 · 추가 버킷','추',16,4260,'화요일 14:30')]}};
+const lv=r=>r===0?['low','소진','×']:r<=20?['low','임박','!']:r<=50?['warn','주의','△']:['ok','여유',''];
+const eta=m=>{const d=Math.floor(m/1440),hh=Math.floor(m%1440/60),mm=m%60;return d?d+'일 '+hh+'시간 후':[hh?hh+'시간':'',mm?mm+'분':''].filter(Boolean).join(' ')+' 후'};
+const cd=m=>m>=1440?Math.floor(m/1440)+'일':m>=60?Math.floor(m/60)+'시간':m+'분';
+function bar(app,ws){ if(app==='claude'){const f=id=>ws.find(w=>w.id===id);const hh=f('5h');return (hh?[hh,f('weekly')]:[f('weekly'),f('weekly-Fable')]).filter(Boolean)}
+ return [...ws].sort((a,b)=>a.rem-b.rem)}
+function item(app,ws,{narrow=false,on=false}={}){
+ let shown=bar(app,ws);const over=app==='claude'?0:ws.length-(narrow?1:Math.min(2,shown.length));
+ shown=narrow?[[...shown].sort((a,b)=>a.rem-b.rem)[0]]:shown.slice(0,2);
+ const rows=shown.map(w=>{const [t]=lv(w.rem);const v=(w.rem<=20&&!narrow)?cd(w.min):w.rem+'%';
+  return `<span class="row" data-l="${t}"><span class="l">${w.short}</span><span class="trk"><i style="width:${w.rem}%"></i></span><strong>${v}</strong></span>`}).join('');
+ const cue=over>0?`<small style="font:650 8px/9px -apple-system">+${over}</small>`:'';
+ return `<span class="item${on?' on':''}" data-app="${app}"><span class="mk">${svg(app,cue?12:14)}${cue}</span><span class="rows${shown.length===1?' one':''}">${rows}</span></span>`}
+const wifi=`<svg width="17" height="13" viewBox="0 0 17 13" fill="currentColor"><path d="M8.5 2.2c2.4 0 4.6.9 6.3 2.5l1.2-1.3A10.6 10.6 0 0 0 8.5.4 10.6 10.6 0 0 0 1 3.4l1.2 1.3a9 9 0 0 1 6.3-2.5Zm0 3.6c1.5 0 2.9.6 4 1.5l1.2-1.3a7.6 7.6 0 0 0-10.4 0l1.2 1.3c1.1-.9 2.5-1.5 4-1.5Zm0 3.5c.6 0 1.2.2 1.6.6L8.5 11.7 6.9 9.9c.4-.4 1-.6 1.6-.6Z"/></svg>`;
+const batt=`<svg width="27" height="13" viewBox="0 0 27 13"><rect x=".5" y=".5" width="23" height="12" rx="3.5" fill="none" stroke="currentColor" stroke-opacity=".45"/><rect x="2" y="2" width="16" height="9" rx="2" fill="currentColor"/><path d="M25 4.5v4c.8-.3 1.3-1.1 1.3-2s-.5-1.7-1.3-2Z" fill="currentColor" fill-opacity=".45"/></svg>`;
+const cc=`<svg width="16" height="14" viewBox="0 0 16 14" fill="none" stroke="currentColor" stroke-width="1.4"><rect x=".7" y=".7" width="14.6" height="5" rx="2.5"/><circle cx="12.8" cy="3.2" r="1.3" fill="currentColor"/><rect x=".7" y="8.3" width="14.6" height="5" rx="2.5"/><circle cx="3.2" cy="10.8" r="1.3" fill="currentColor"/></svg>`;
+const srch=`<svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="5.8" cy="5.8" r="4.6"/><path d="m9.3 9.3 3.9 3.9" stroke-linecap="round"/></svg>`;
+const apple=`<svg class="apple" viewBox="0 0 14 17" fill="currentColor"><path d="M11.6 9c0-2.1 1.7-3.1 1.8-3.2-1-1.4-2.5-1.6-3-1.7-1.3-.1-2.5.8-3.2.8-.7 0-1.7-.7-2.8-.7C2.9 4.2 1.6 5 .9 6.3c-1.5 2.6-.4 6.4 1.1 8.5.7 1 1.5 2.2 2.6 2.1 1-.1 1.4-.7 2.7-.7 1.2 0 1.6.7 2.7.6 1.1 0 1.8-1 2.5-2.1.8-1.2 1.1-2.3 1.1-2.4-.1 0-2-.8-2-3.3ZM9.5 2.8c.6-.7 1-1.7.9-2.7-.8 0-1.9.6-2.5 1.3-.6.6-1 1.6-.9 2.6.9.1 1.9-.5 2.5-1.2Z"/></svg>`;
+function menubar(items){return `<div class="bar"><div class="left">${apple}<b>Finder</b><span>파일</span><span>편집</span><span>보기</span><span>이동</span><span>윈도우</span><span>도움말</span></div><div class="right">${items}<div class="sys">${wifi}${batt}${srch}${cc}<span class="clock">12월 5일 (토) 오후 6:34</span></div></div></div>`}
+function pop(app,plan,ws,extra){
+ const order=app==='claude'?bar(app,ws).concat(ws.filter(w=>!bar(app,ws).includes(w))):[...ws].sort((a,b)=>a.rem-b.rem);
+ const ms=order.map(w=>{const [t,l,g]=lv(w.rem);return `<div class="m" data-l="${t}"><div class="mt"><span class="n">${w.name}</span><span class="st">${g?g+' ':''}${l}</span><strong>${w.rem}%</strong></div><div class="trk"><i style="width:${w.rem}%"></i></div><div class="rs">초기화 <b>${eta(w.min)}</b> · ${w.abs}</div></div>`}).join('');
+ return `<div class="pop" data-for="${app}"><div class="ph">${svg(app,18)}<h3>${app==='claude'?'Claude':'Codex'} 사용량</h3><span class="badge">${plan}</span><span class="sp"><span>•••</span><span>×</span></span></div><div class="sum">잔여 사용량</div>${ms}${extra?`<div class="ex">${extra}</div>`:''}<div class="pf"><span>방금 확인</span><span>새로고침</span></div></div>`}
+function screen(dark,cp,codex,open){
+ const items=item('claude',P.claude[cp],{on:open==='claude'})+item('codex',P.codex[codex],{on:open==='codex'});
+ const win=`<div class="win"><div class="tb"><i></i><i></i><i></i><span>문서</span></div><div class="body"><div class="side">${'<div></div>'.repeat(9)}</div><div class="main">${'<div></div>'.repeat(14)}</div></div></div>`;
+ const dockc=dark?['#3d4a63','#5b4a7a','#2f5d6b','#6b5a3d','#3d6b4f','#6b3d4a','#4a5a6b','#55606e']:['#e9eef5','#cfe0f5','#f5e3cf','#d7efe0','#f2d7dc','#e2dcf5','#dfe7ea','#f1ecd7'];
+ const dock=`<div class="dock">${dockc.map(c=>`<i style="background:${c}"></i>`).join('')}</div>`;
+ const plan=cp, ws=P.claude[cp];
+ const p=open==='claude'?pop('claude',plan,ws,cp==='Max(20x)'?'유료 추가 사용 켜짐':''):pop('codex',codex,P.codex[codex],codex==='pro'?'크레딧 120 · 초기화권 1회':'');
+ return `<div class="screen${dark?' dark':''}">${menubar(items)}<div class="notch"></div>${win}${p}${dock}</div>`}
+function place(){document.querySelectorAll('.pop').forEach(p=>{const scr=p.closest('.screen');const it=scr.querySelector(`.item[data-app="${p.dataset.for}"]`);if(!it)return;
+ const r=it.getBoundingClientRect(),s=scr.getBoundingClientRect();const cx=r.left+r.width/2-s.left;let left=Math.min(cx-160,s.width-320-8);p.style.left=left+'px';p.style.setProperty('--ax',(cx-left)+'px')})}
+const q=new URLSearchParams(location.search),sc0=q.get('s')||'light',root=document.getElementById('root');
+if(sc0==='light')root.innerHTML=screen(false,'Max(5x)','prolite','claude');
+if(sc0==='dark')root.innerHTML=screen(true,'Ultra','prolite','claude');
+if(sc0==='close'){
+ const rowsD=[['Pro','5시간 18% → 42분 후 초기화','Pro','prolite',false,false],['Max(5x)','Sonnet 한도는 팝오버에만','Max(5x)','plus',false,false],['Max(20x)','Fable 14%는 팝오버에만','Max(20x)','pro',false,false],['Ultra','주간 전체 · Fable','Ultra','prolite',false,false],['Ultra · 어두운 막대','','Ultra','prolite',true,false],['Max(5x) · 좁게','더 적게 남은 한 줄','Max(5x)','plus',false,true]];
+ root.innerHTML=`<div class="close"><h2>메뉴 막대 확대 (2.4배)</h2><p class="c">왼쪽 Claude, 오른쪽 Codex. 수치는 시연용 예시.</p><div class="strips">${rowsD.map(([t,s,cp,cx,dk,nw])=>`<div class="strip"><div class="cap">${t}<small>${s}</small></div><div class="${dk?'dark':''}"><div class="bar${nw?' narrow':''}" style="position:relative;${dk?'':''}"><div class="right" style="margin:0">${item('claude',P.claude[cp],{narrow:nw})}${item('codex',P.codex[cx],{narrow:nw})}<div class="sys">${wifi}${batt}</div></div></div></div></div>`).join('')}</div></div>`;
+ document.body.style.background='#e9edf2'}
+place();
+</script></body></html>
