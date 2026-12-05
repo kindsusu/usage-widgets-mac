@@ -11,14 +11,24 @@ enum ClaudeMessages {
     static let badResponse = "사용량 응답을 해석하지 못했습니다."
     static func httpStatus(_ code: Int) -> String { "사용량 서버 오류 (HTTP \(code))" }
     static let extraUsageOn = "유료 추가 사용 켜짐"
+
+    // Token refresh. Never interpolate tokens or item content.
+    static let loginExpired = "Claude 로그인이 만료됐습니다. 터미널에서 claude auth login"
+    static let refreshNetwork = "네트워크 오류로 로그인 토큰을 갱신하지 못했습니다. 다음 확인 때 다시 시도합니다."
+    static let refreshBusy = "Claude Code가 로그인 토큰을 갱신하고 있습니다. 다음 확인 때 다시 읽습니다."
+    static let refreshBadResponse = "토큰 갱신 응답을 해석하지 못했습니다."
+    static func refreshHTTP(_ code: Int) -> String { "토큰 갱신 서버 오류 (HTTP \(code))" }
+    static func refreshBackoff(_ seconds: TimeInterval) -> String {
+        "토큰 갱신을 잠시 미룹니다 (서버 제한). \(max(1, Int((seconds / 60).rounded(.up))))분 후 다시 시도합니다."
+    }
 }
 
 /// Pure parsing of the Keychain item and the OAuth API responses. No I/O.
 enum ClaudeParsing {
 
-    /// Extracts the access token from the Keychain item's JSON.
+    /// Reads the OAuth token set from the Keychain item's JSON. Expiry is not judged here.
     /// Throws `UsageError` only; error messages never contain any part of the input.
-    static func accessToken(fromCredentials data: Data, now: Date) throws -> String {
+    static func tokenSet(fromCredentials data: Data) throws -> OAuthTokenSet {
         guard let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
             throw UsageError.failed(ClaudeMessages.keychainUnreadable)
         }
@@ -26,10 +36,9 @@ enum ClaudeParsing {
               let token = oauth["accessToken"] as? String, !token.isEmpty else {
             throw UsageError.needsSetup(ClaudeMessages.loginWithCLI)
         }
-        if let ms = number(oauth["expiresAt"]), ms > 0, ms / 1000 < now.timeIntervalSince1970 {
-            throw UsageError.needsLogin(ClaudeMessages.relogin)
-        }
-        return token
+        let refresh = (oauth["refreshToken"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+        let expires = number(oauth["expiresAt"]).flatMap { $0 > 0 && $0.isFinite ? Int64($0) : nil }
+        return OAuthTokenSet(accessToken: token, refreshToken: refresh, expiresAt: expires)
     }
 
     /// Maps `/api/oauth/usage` to windows (display order) and extras.
@@ -135,7 +144,7 @@ enum ClaudeParsing {
         return max(0, min(100, d))
     }
 
-    private static func number(_ v: Any?) -> Double? {
+    static func number(_ v: Any?) -> Double? {
         if let n = v as? NSNumber, CFGetTypeID(n) != CFBooleanGetTypeID() { return n.doubleValue }
         if let s = v as? String { return Double(s) }
         return nil

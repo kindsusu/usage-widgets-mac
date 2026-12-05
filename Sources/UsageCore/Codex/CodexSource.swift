@@ -13,8 +13,8 @@ public final class CodexSource: UsageSource, @unchecked Sendable {
     private let run: Runner
 
     public init() {
-        self.locate = CodexSource.findBinary
-        self.run = CodexSource.runAppServer
+        self.locate = { CodexSource.findBinary() }
+        self.run = { try await CodexSource.runAppServer($0) }
     }
 
     init(locate: @escaping Locator, run: @escaping Runner) {

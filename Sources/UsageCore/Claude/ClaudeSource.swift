@@ -1,7 +1,8 @@
 import Foundation
 
-/// Reads Claude usage with the Claude Code OAuth token from the macOS Keychain. Read-only:
-/// never refreshes the token, never writes the Keychain, never logs or stores the token.
+/// Reads Claude usage with the Claude Code OAuth token from the macOS Keychain. When the token is about
+/// to expire (or the usage API rejects it) `ClaudeTokenRefresher` refreshes it and writes the rotated tokens
+/// back into the same Keychain item, the way the Claude Code CLI does. Never logs or stores tokens elsewhere.
 public final class ClaudeSource: UsageSource, @unchecked Sendable {
     public let kind: AppKind = .claude
 
@@ -16,7 +17,7 @@ public final class ClaudeSource: UsageSource, @unchecked Sendable {
     /// A denied Keychain prompt stops this.
     static let loginWaitInterval: TimeInterval = RefreshPolicy.interval
 
-    private let credentials: ClaudeCredentialReading
+    private let refresher: ClaudeTokenRefresher
     private let http: ClaudeHTTPClient
     private let now: @Sendable () -> Date
 
@@ -27,11 +28,13 @@ public final class ClaudeSource: UsageSource, @unchecked Sendable {
     private var lastWindowIDs: Set<String>?
 
     public convenience init() {
-        self.init(credentials: SecurityCLICredentialReader(), http: URLSessionClaudeHTTPClient(), now: { Date() })
+        self.init(credentials: SecurityCLICredentialReader(), http: URLSessionClaudeHTTPClient(),
+                  locks: DirectoryLocks(), now: { Date() }, sleep: ClaudeTokenRefresher.realSleep)
     }
 
-    init(credentials: ClaudeCredentialReading, http: ClaudeHTTPClient, now: @escaping @Sendable () -> Date = { Date() }) {
-        self.credentials = credentials
+    init(credentials: ClaudeCredentialStore, http: ClaudeHTTPClient, locks: ClaudeLocking,
+         now: @escaping @Sendable () -> Date, sleep: @escaping ClaudeTokenRefresher.Sleeper) {
+        self.refresher = ClaudeTokenRefresher(store: credentials, http: http, locks: locks, now: now, sleep: sleep)
         self.http = http
         self.now = now
     }
@@ -41,10 +44,16 @@ public final class ClaudeSource: UsageSource, @unchecked Sendable {
     }
 
     public func fetch() async throws -> UsageSnapshot {
-        let token = try await readToken()
+        var token = try await refresher.accessToken()
+        let windows: [UsageWindow], extras: [String]
+        do {
+            (windows, extras) = try await fetchUsage(headers: Self.headers(token: token))
+        } catch UsageError.needsLogin {
+            // 401/403: refresh once (or pick up a token the CLI already rotated) and retry once.
+            token = try await refresher.accessToken(rejected: token)
+            (windows, extras) = try await fetchUsage(headers: Self.headers(token: token))
+        }
         let headers = Self.headers(token: token)
-
-        let (windows, extras) = try await fetchUsage(headers: headers)
 
         let ids = Set(windows.map(\.id))
         let current = now()
@@ -77,27 +86,6 @@ public final class ClaudeSource: UsageSource, @unchecked Sendable {
             "User-Agent": "usage-widgets-mac",
             "Accept": "application/json",
         ]
-    }
-
-    /// Keychain read off the cooperative pool (the `security` call can block on a user prompt).
-    private func readToken() async throws -> String {
-        let reader = credentials
-        let now = self.now
-        return try await withCheckedThrowingContinuation { cont in
-            DispatchQueue.global(qos: .utility).async {
-                do {
-                    var raw = try reader.readCredentials()
-                    defer { raw.resetBytes(in: 0..<raw.count) }
-                    cont.resume(returning: try ClaudeParsing.accessToken(fromCredentials: raw, now: now()))
-                } catch let e as ClaudeKeychainError {
-                    cont.resume(throwing: Self.usageError(for: e))
-                } catch let e as UsageError {
-                    cont.resume(throwing: e)
-                } catch {
-                    cont.resume(throwing: UsageError.failed(ClaudeMessages.keychainUnreadable))
-                }
-            }
-        }
     }
 
     static func usageError(for error: ClaudeKeychainError) -> UsageError {

@@ -31,12 +31,14 @@ make clean      # dist/, .build 삭제
 ## 처음 실행할 때
 
 - ad-hoc 서명이라 Finder에서 처음 열 때 "확인되지 않은 개발자" 경고가 나오면 우클릭 > 열기
-- Claude: 키체인 항목 `Claude Code-credentials`를 읽기 전용으로 조회. 키체인 접근 허용 창이 뜰 수 있음
+- Claude: 키체인 항목 `Claude Code-credentials`를 읽음. 키체인 접근 허용 창이 뜰 수 있음
+- Claude: 로그인 토큰(약 8시간)이 만료 1분 전이 되면 앱이 직접 갱신하고, 새 토큰을 같은 키체인 항목에 `/usr/bin/security`로 다시 씀 (Claude Code CLI와 같은 방식·같은 잠금 사용). 갱신이 거절되면 `claude auth login` 안내
 - Codex: codex CLI를 찾지 못하면 설정 필요 상태로 표시
 
 ## 보안
 
-- 자격증명은 읽기만 하고 파일에 쓰거나 로그에 남기지 않음
+- 자격증명은 원래 있던 키체인 항목(`Claude Code-credentials`)에만 갱신해 쓰고, 파일·로그·오류 메시지에 남기지 않음
+- 디스크에 만드는 것은 Claude Code CLI와 공유하는 잠금 폴더(`~/.claude/.oauth_refresh.lock`, `.storage-write.lock`)뿐이며 작업 후 바로 지움
 - 사용량 조회 외의 목적으로 외부에 전송하지 않음
 
 ## 메뉴 막대에 아이콘이 안 보일 때

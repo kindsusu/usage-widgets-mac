@@ -4,7 +4,7 @@ import Testing
 
 // MARK: - Fakes (no Keychain, no network)
 
-private struct FakeCredentials: ClaudeCredentialReading {
+private struct FakeCredentials: ClaudeCredentialStore {
     var result: Result<String, ClaudeKeychainError>
     func readCredentials() throws -> Data {
         switch result {
@@ -12,6 +12,8 @@ private struct FakeCredentials: ClaudeCredentialReading {
         case .failure(let e): throw e
         }
     }
+    func readAccount() -> String? { nil }
+    func writeCredentials(_ json: Data, account: String) throws { throw ClaudeKeychainError.failed(1) }
 }
 
 private final class FakeHTTP: ClaudeHTTPClient, @unchecked Sendable {
@@ -34,6 +36,12 @@ private final class FakeHTTP: ClaudeHTTPClient, @unchecked Sendable {
         let resp = HTTPURLResponse(url: url, statusCode: reply.status, httpVersion: nil, headerFields: reply.headers)!
         return (Data(reply.body.utf8), resp)
     }
+
+    /// The token endpoint is unreachable in these tests.
+    func post(_ url: URL, headers: [String: String], body: Data, timeout: TimeInterval) async throws -> (Data, HTTPURLResponse) {
+        lock.withLock { requests.append((url, headers)) }
+        throw URLError(.notConnectedToInternet)
+    }
 }
 
 private final class Clock: @unchecked Sendable {
@@ -41,9 +49,10 @@ private final class Clock: @unchecked Sendable {
 }
 
 private let fakeToken = "sk-ant-oat01-FAKE-TEST-TOKEN"
-private func creds(expiresAt ms: Double? = 1_900_000_000_000, token: String = fakeToken) -> String {
+private func creds(expiresAt ms: Double? = 1_900_000_000_000, token: String = fakeToken, refresh: String? = "r") -> String {
     let exp = ms.map { ",\"expiresAt\":\($0)" } ?? ""
-    return "{\"claudeAiOauth\":{\"accessToken\":\"\(token)\",\"refreshToken\":\"r\"\(exp),\"scopes\":[]}}\n"
+    let rt = refresh.map { ",\"refreshToken\":\"\($0)\"" } ?? ""
+    return "{\"claudeAiOauth\":{\"accessToken\":\"\(token)\"\(rt)\(exp),\"scopes\":[]}}\n"
 }
 private let now = Date(timeIntervalSince1970: 1_800_000_000)
 
@@ -56,37 +65,41 @@ private func usage(_ json: String) throws -> (windows: [UsageWindow], extras: [S
 @Suite("Claude credentials parsing")
 struct ClaudeCredentialTests {
     @Test func validTokenIsReturned() throws {
-        #expect(try ClaudeParsing.accessToken(fromCredentials: Data(creds().utf8), now: now) == fakeToken)
+        let set = try ClaudeParsing.tokenSet(fromCredentials: Data(creds().utf8))
+        #expect(set == OAuthTokenSet(accessToken: fakeToken, refreshToken: "r", expiresAt: 1_900_000_000_000))
+        #expect(set.isValid(at: now, margin: 60))
     }
 
     @Test func missingExpiryIsNotTreatedAsExpired() throws {
-        #expect(try ClaudeParsing.accessToken(fromCredentials: Data(creds(expiresAt: nil).utf8), now: now) == fakeToken)
+        let set = try ClaudeParsing.tokenSet(fromCredentials: Data(creds(expiresAt: nil, refresh: nil).utf8))
+        #expect(set.expiresAt == nil && set.refreshToken == nil)
+        #expect(set.isValid(at: now, margin: 60))
     }
 
-    @Test func expiredTokenNeedsLogin() {
-        let past = (now.timeIntervalSince1970 - 60) * 1000
-        #expect(throws: UsageError.needsLogin("Claude Code를 열어 로그인을 갱신하세요.")) {
-            try ClaudeParsing.accessToken(fromCredentials: Data(creds(expiresAt: past).utf8), now: now)
-        }
+    @Test func expiryUsesSixtySecondMargin() throws {
+        let soon = try ClaudeParsing.tokenSet(fromCredentials: Data(creds(expiresAt: (now.timeIntervalSince1970 + 60) * 1000).utf8))
+        #expect(!soon.isValid(at: now, margin: 60))
+        let later = try ClaudeParsing.tokenSet(fromCredentials: Data(creds(expiresAt: (now.timeIntervalSince1970 + 61) * 1000).utf8))
+        #expect(later.isValid(at: now, margin: 60))
     }
 
     @Test func desktopAppOnlyItemNeedsSetup() {
         // Current state on this Mac: only Claude desktop app MCP entries, no claudeAiOauth.
         let json = #"{"mcpOAuth":{"some-server|abc":{"accessToken":"x","expiresAt":0}}}"#
         #expect(throws: UsageError.needsSetup(ClaudeMessages.loginWithCLI)) {
-            try ClaudeParsing.accessToken(fromCredentials: Data(json.utf8), now: now)
+            try ClaudeParsing.tokenSet(fromCredentials: Data(json.utf8))
         }
     }
 
     @Test func emptyTokenNeedsSetup() {
         #expect(throws: UsageError.needsSetup(ClaudeMessages.loginWithCLI)) {
-            try ClaudeParsing.accessToken(fromCredentials: Data(creds(token: "").utf8), now: now)
+            try ClaudeParsing.tokenSet(fromCredentials: Data(creds(token: "").utf8))
         }
     }
 
     @Test func garbageFailsWithoutEchoingInput() {
         do {
-            _ = try ClaudeParsing.accessToken(fromCredentials: Data("not json SECRET".utf8), now: now)
+            _ = try ClaudeParsing.tokenSet(fromCredentials: Data("not json SECRET".utf8))
             Issue.record("expected throw")
         } catch let e as UsageError {
             #expect(e == .failed(ClaudeMessages.keychainUnreadable))
@@ -228,7 +241,8 @@ struct ClaudeSourceTests {
     private static let profileBody = #"{"organization":{"plan_display_name":"Max","rate_limit_tier":"default_claude_max_5x"}}"#
 
     private func source(_ http: FakeHTTP, creds c: String = creds(), clock: Clock = Clock()) -> ClaudeSource {
-        ClaudeSource(credentials: FakeCredentials(result: .success(c)), http: http, now: { clock.date })
+        ClaudeSource(credentials: FakeCredentials(result: .success(c)), http: http, locks: FakeLocks(),
+                     now: { clock.date }, sleep: { _ in })
     }
 
     @Test func fullFetchSendsHeadersAndBuildsSnapshot() async throws {
@@ -246,11 +260,15 @@ struct ClaudeSourceTests {
     }
 
     @Test func httpStatusMapping() async {
-        for (status, expected) in [(401, UsageError.needsLogin(ClaudeMessages.relogin)),
-                                   (403, .needsLogin(ClaudeMessages.relogin)),
+        // 401/403 without a refresh token in the item: nothing to refresh with.
+        for (status, expected) in [(401, UsageError.needsLogin(ClaudeMessages.loginExpired)),
+                                   (403, .needsLogin(ClaudeMessages.loginExpired)),
                                    (500, .failed(ClaudeMessages.httpStatus(500)))] {
             let http = FakeHTTP(usage: .init(status: status, body: "{}"))
-            await #expect(throws: expected) { try await source(http).fetch() }
+            await #expect(throws: expected) { try await source(http, creds: creds(refresh: nil)).fetch() }
+        }
+        #expect(throws: UsageError.needsLogin(ClaudeMessages.relogin)) {
+            try ClaudeSource.check(HTTPURLResponse(url: ClaudeSource.usageURL, statusCode: 401, httpVersion: nil, headerFields: nil)!)
         }
         let limited = FakeHTTP(usage: .init(status: 429, body: "", headers: ["Retry-After": "120"]))
         await #expect(throws: UsageError.rateLimited(retryAfter: 120)) { try await source(limited).fetch() }
@@ -260,20 +278,22 @@ struct ClaudeSourceTests {
         await #expect(throws: UsageError.rateLimited(retryAfter: nil)) { try await source(none).fetch() }
     }
 
-    @Test func expiredTokenNeverHitsNetwork() async {
+    @Test func expiredTokenWithoutRefreshTokenNeverHitsNetwork() async {
         let http = FakeHTTP(usage: .init(status: 200, body: Self.usageBody))
         let past = (Clock().date.timeIntervalSince1970 - 1) * 1000
-        await #expect(throws: UsageError.needsLogin(ClaudeMessages.relogin)) {
-            try await source(http, creds: creds(expiresAt: past)).fetch()
+        await #expect(throws: UsageError.needsLogin(ClaudeMessages.loginExpired)) {
+            try await source(http, creds: creds(expiresAt: past, refresh: nil)).fetch()
         }
         #expect(http.requests.isEmpty)
     }
 
     @Test func keychainFailuresMap() async {
         let http = FakeHTTP(usage: .init(status: 200, body: "{}"))
-        let missing = ClaudeSource(credentials: FakeCredentials(result: .failure(.notFound)), http: http)
+        let missing = ClaudeSource(credentials: FakeCredentials(result: .failure(.notFound)), http: http,
+                                   locks: FakeLocks(), now: { Date() }, sleep: { _ in })
         await #expect(throws: UsageError.needsSetup(ClaudeMessages.loginWithCLI)) { try await missing.fetch() }
-        let denied = ClaudeSource(credentials: FakeCredentials(result: .failure(.accessDenied)), http: http)
+        let denied = ClaudeSource(credentials: FakeCredentials(result: .failure(.accessDenied)), http: http,
+                                  locks: FakeLocks(), now: { Date() }, sleep: { _ in })
         await #expect(throws: UsageError.needsSetup(ClaudeMessages.keychainDenied)) { try await denied.fetch() }
         #expect(http.requests.isEmpty)
     }
@@ -324,8 +344,12 @@ struct ClaudeSourceTests {
             func get(_ url: URL, headers: [String: String]) async throws -> (Data, HTTPURLResponse) {
                 throw URLError(.timedOut)
             }
+            func post(_ url: URL, headers: [String: String], body: Data, timeout: TimeInterval) async throws -> (Data, HTTPURLResponse) {
+                throw URLError(.timedOut)
+            }
         }
-        let src = ClaudeSource(credentials: FakeCredentials(result: .success(creds())), http: Down(), now: { Clock().date })
+        let src = ClaudeSource(credentials: FakeCredentials(result: .success(creds())), http: Down(),
+                               locks: FakeLocks(), now: { Clock().date }, sleep: { _ in })
         await #expect(throws: UsageError.failed(ClaudeMessages.network)) { try await src.fetch() }
     }
 }

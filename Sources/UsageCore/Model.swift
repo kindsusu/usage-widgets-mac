@@ -57,7 +57,8 @@ public enum UsageError: Error, Sendable, Equatable {
     case failed(String)
 }
 
-/// A data source. Implementations must be safe to call every 180 s and must not write credentials anywhere.
+/// A data source. Implementations must be safe to call every 180 s and must not write credentials anywhere,
+/// except that `ClaudeSource` writes refreshed OAuth tokens back into the Claude Code Keychain item they came from.
 public protocol UsageSource: Sendable {
     var kind: AppKind { get }
     func fetch() async throws -> UsageSnapshot
