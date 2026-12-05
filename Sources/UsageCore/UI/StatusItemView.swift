@@ -52,11 +52,12 @@ final class StatusItemView: NSView {
             return
         }
 
+        // Labels are centred in their column so "주", "F" and "5h" share one vertical axis.
         let labelFont = NSFont.systemFont(ofSize: 9, weight: .medium)
         if narrow, let row = content.rows.first {
             // Label + bar on a 9 pt line, value centred underneath at 12 pt.
             drawText(row.label, font: labelFont, color: palette.itemText,
-                     in: NSRect(x: x0, y: top, width: 12, height: 9), align: .left)
+                     in: NSRect(x: x0, y: top, width: 12, height: 9), align: .center)
             drawBar(row, palette, NSRect(x: x0 + 14, y: top + 3, width: 20, height: 3))
             drawText(row.value, font: .monospacedDigitSystemFont(ofSize: 12, weight: .semibold), color: palette.itemText,
                      in: NSRect(x: x0, y: top + 10, width: 34, height: 12), align: .center)
@@ -68,7 +69,7 @@ final class StatusItemView: NSView {
             let rowTop = top + (single ? 4 : CGFloat(i) * 12)
             let rowH: CGFloat = single ? 14 : 10
             drawText(row.label, font: labelFont, color: palette.itemText,
-                     in: NSRect(x: x0, y: rowTop, width: 14, height: rowH), align: .left)
+                     in: NSRect(x: x0, y: rowTop, width: 14, height: rowH), align: .center)
             drawBar(row, palette, NSRect(x: x0 + 17, y: rowTop + (rowH - 3) / 2, width: 28, height: 3))
             drawText(row.value, font: .monospacedDigitSystemFont(ofSize: single ? 11 : 9, weight: .semibold),
                      color: palette.itemText, in: NSRect(x: x0 + 48, y: rowTop, width: 24, height: rowH), align: .right)
