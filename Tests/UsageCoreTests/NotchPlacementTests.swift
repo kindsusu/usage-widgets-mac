@@ -1,0 +1,102 @@
+import Foundation
+import Testing
+@testable import UsageCore
+
+/// MacBook Pro 14/16 geometry measured on this Mac: 1728×1117, menu bar 33 pt, notch from x=771.5 to 956.5.
+private let builtIn = NotchLayout.Screen(
+    frame: CGRect(x: 0, y: 0, width: 1728, height: 1117),
+    visibleFrame: CGRect(x: 0, y: 90, width: 1728, height: 994),
+    leftAreaWidth: 771.5, safeAreaTop: 32, builtIn: true)
+
+private let external = NotchLayout.Screen(
+    frame: CGRect(x: 1728, y: 0, width: 2560, height: 1440),
+    visibleFrame: CGRect(x: 1728, y: 0, width: 2560, height: 1415),
+    leftAreaWidth: nil, safeAreaTop: 0, builtIn: false)
+
+@Suite struct NotchPlacementTests {
+    @Test func placementSetting() {
+        #expect(Placement(setting: "left") == .notchLeft)
+        #expect(Placement(setting: "notchLeft") == .notchLeft)
+        #expect(Placement(setting: "RIGHT") == .right)
+        #expect(Placement(setting: nil) == nil)
+        #expect(Placement(setting: "middle") == nil)
+    }
+
+    @Test func picksNotchedBuiltInScreen() {
+        #expect(NotchLayout.notchScreen([external, builtIn]) == builtIn)
+        #expect(NotchLayout.notchScreen([external]) == nil)
+        #expect(NotchLayout.notchScreen([]) == nil)
+        var otherNotched = builtIn
+        otherNotched.builtIn = false
+        otherNotched.frame.origin.x = -1728
+        #expect(NotchLayout.notchScreen([otherNotched, builtIn]) == builtIn)
+        #expect(NotchLayout.notchScreen([otherNotched]) == otherNotched)
+    }
+
+    @Test func menuBarHeight() {
+        #expect(NotchLayout.menuBarHeight(builtIn) == 33)
+        // Auto-hidden menu bar / full-screen space: no strip above the visible frame → notch height.
+        var hidden = builtIn
+        hidden.visibleFrame = CGRect(x: 0, y: 90, width: 1728, height: 1027)
+        #expect(NotchLayout.menuBarHeight(hidden) == 32)
+        hidden.safeAreaTop = 0
+        #expect(NotchLayout.menuBarHeight(hidden) == 24)
+    }
+
+    @Test func frameNearestTheNotch() {
+        let f = NotchLayout.panelFrame(screen: builtIn, width: 98, slotOffset: 0)
+        #expect(f == CGRect(x: 771.5 - 6 - 98, y: 1084, width: 98, height: 33))
+        #expect(f!.maxX < 771.5)
+        #expect(f!.minY == builtIn.visibleFrame.maxY && f!.maxY == builtIn.frame.maxY)
+        let narrow = NotchLayout.panelFrame(screen: builtIn, width: 56, slotOffset: 0)
+        #expect(narrow == CGRect(x: 709.5, y: 1084, width: 56, height: 33))
+    }
+
+    @Test func frameOnScreenNotAtOrigin() {
+        // Built-in display to the left of a primary external: x is relative to that screen's left edge.
+        var moved = builtIn
+        moved.frame.origin = CGPoint(x: -1728, y: 200)
+        moved.visibleFrame.origin = CGPoint(x: -1728, y: 290)
+        let f = NotchLayout.panelFrame(screen: moved, width: 98, slotOffset: 0)
+        #expect(f == CGRect(x: -1728 + 667.5, y: 1284, width: 98, height: 33))
+    }
+
+    @Test func noFrameWithoutNotch() {
+        #expect(NotchLayout.panelFrame(screen: external, width: 98, slotOffset: 0) == nil)
+    }
+
+    @Test func slotRule() {
+        // Claude always sits next to the notch.
+        #expect(NotchLayout.slotOffset(for: .claude, claudeLeftWidth: nil) == 0)
+        #expect(NotchLayout.slotOffset(for: .claude, claudeLeftWidth: 98) == 0)
+        // Codex goes left of Claude only when Claude is there.
+        #expect(NotchLayout.slotOffset(for: .codex, claudeLeftWidth: nil) == 0)
+        #expect(NotchLayout.slotOffset(for: .codex, claudeLeftWidth: 98) == 104)
+        #expect(NotchLayout.slotOffset(for: .codex, claudeLeftWidth: 56) == 62)
+
+        let claude = NotchLayout.panelFrame(screen: builtIn, width: 56, slotOffset: 0)!
+        let codex = NotchLayout.panelFrame(screen: builtIn, width: 98,
+                                           slotOffset: NotchLayout.slotOffset(for: .codex, claudeLeftWidth: 56))!
+        #expect(!codex.intersects(claude))
+        #expect(claude.minX - codex.maxX == NotchLayout.gap)
+    }
+
+    @Test func sharedStateRoundTrip() {
+        let entry = SharedPlacement.Entry(leftActive: true, width: 56, pid: 4242)
+        let values = SharedPlacement.encode(entry, for: .claude)
+        #expect(values["claude.leftActive"] as? Bool == true)
+        #expect(SharedPlacement.decode(values, for: .claude) == entry)
+        #expect(SharedPlacement.decode(values, for: .codex) == nil)
+    }
+
+    @Test func claudeWidthNeedsLeftModeAndRunningProcess() {
+        let on = SharedPlacement.encode(.init(leftActive: true, width: 98, pid: 100), for: .claude)
+        let off = SharedPlacement.encode(.init(leftActive: false, width: 98, pid: 100), for: .claude)
+        let codexOnly = SharedPlacement.encode(.init(leftActive: true, width: 98, pid: 200), for: .codex)
+        #expect(SharedPlacement.claudeLeftWidth(on) { $0 == 100 } == 98)
+        #expect(SharedPlacement.claudeLeftWidth(on) { _ in false } == nil)   // quit or crashed
+        #expect(SharedPlacement.claudeLeftWidth(off) { _ in true } == nil)
+        #expect(SharedPlacement.claudeLeftWidth(codexOnly) { _ in true } == nil)
+        #expect(SharedPlacement.claudeLeftWidth([:]) { _ in true } == nil)
+    }
+}
