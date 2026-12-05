@@ -61,6 +61,24 @@ private let external = NotchLayout.Screen(
         #expect(f == CGRect(x: -1728 + 667.5, y: 1284, width: 98, height: 33))
     }
 
+    @Test func dragStaysOnScreen() {
+        #expect(NotchLayout.dragOriginX(start: 667.5, delta: 40, width: 98, screen: builtIn) == 707.5)
+        #expect(NotchLayout.dragOriginX(start: 667.5, delta: -2000, width: 98, screen: builtIn) == 0)
+        #expect(NotchLayout.dragOriginX(start: 667.5, delta: 5000, width: 98, screen: builtIn) == CGFloat(1630))
+    }
+
+    @Test func dropPastTheNotchMovesRight() {
+        // Centre left of the notch's left edge (771.5): back to the slot. On or past it: right side.
+        #expect(NotchLayout.dropPlacement(panelMidX: 716.5, screen: builtIn) == .notchLeft)
+        #expect(NotchLayout.dropPlacement(panelMidX: 771.4, screen: builtIn) == .notchLeft)
+        #expect(NotchLayout.dropPlacement(panelMidX: 771.5, screen: builtIn) == .right)
+        #expect(NotchLayout.dropPlacement(panelMidX: 1200, screen: builtIn) == .right)
+        var moved = builtIn
+        moved.frame.origin.x = -1728
+        #expect(NotchLayout.dropPlacement(panelMidX: -1728 + 700, screen: moved) == .notchLeft)
+        #expect(NotchLayout.dropPlacement(panelMidX: -1728 + 800, screen: moved) == .right)
+    }
+
     @Test func noFrameWithoutNotch() {
         #expect(NotchLayout.panelFrame(screen: external, width: 98, slotOffset: 0) == nil)
     }

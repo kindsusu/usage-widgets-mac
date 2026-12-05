@@ -59,6 +59,18 @@ enum NotchLayout {
         let notchX = screen.frame.minX + left
         return CGRect(x: notchX - gap - slotOffset - width, y: screen.frame.maxY - height, width: width, height: height)
     }
+
+    /// Panel x while it is ⌘-dragged: follows the mouse, kept inside the screen.
+    static func dragOriginX(start: CGFloat, delta: CGFloat, width: CGFloat, screen: Screen) -> CGFloat {
+        min(max(start + delta, screen.frame.minX), screen.frame.maxX - width)
+    }
+
+    /// Where a ⌘-dragged panel lands. Its centre on or past the notch's left edge means "move me to the
+    /// right side" (the normal status item); anywhere else snaps it back to its slot left of the notch.
+    static func dropPlacement(panelMidX: CGFloat, screen: Screen) -> Placement {
+        guard let left = screen.leftAreaWidth, left > 0 else { return .right }
+        return panelMidX >= screen.frame.minX + left ? .right : .notchLeft
+    }
 }
 
 /// State both apps publish so they can stack left of the notch without overlapping.

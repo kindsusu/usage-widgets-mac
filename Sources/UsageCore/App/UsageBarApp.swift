@@ -57,6 +57,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSM
     private var placementOverride: Placement?
     /// Left-of-notch panel; created the first time left mode is used.
     private var notch: NotchPanel?
+    /// Panel frame when a ⌘-drag began; non-nil while dragging, so re-placement leaves the panel alone.
+    private var dragStartFrame: NSRect?
     private var panelItemView: StatusItemView?
     /// The panel is on screen (left mode and a notched display); the status item is then hidden.
     private var leftActive = false
@@ -214,7 +216,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSM
 
     /// Shows the panel left of the notch, or falls back to the status item (right mode, or no notched display).
     private func updatePlacement() {
-        guard statusItem != nil else { return }
+        guard statusItem != nil, dragStartFrame == nil else { return }
         var frame: CGRect?
         if placement == .notchLeft, let screen = NotchLayout.notchScreen(layoutScreens()) {
             var claudeWidth: CGFloat?
@@ -272,10 +274,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSM
         let notch = NotchPanel(itemView: view,
                                onLeftClick: { [weak self] in self?.togglePopover() },
                                onRightClick: { [weak self] in self?.showMenuFromItem() })
+        notch.hostView.onDragMove = { [weak self] dx in self?.dragPanel(by: dx) }
+        notch.hostView.onDragEnd = { [weak self] in self?.endPanelDrag() }
         notch.hostView.setLabel(content.accessibilityLabel)
         panelItemView = view
         self.notch = notch
         return notch
+    }
+
+    private func dragPanel(by dx: CGFloat) {
+        guard let notch, leftActive, let screen = NotchLayout.notchScreen(layoutScreens()) else { return }
+        if popover.isShown { popover.performClose(nil) }
+        let start = dragStartFrame ?? notch.panel.frame
+        dragStartFrame = start
+        let x = NotchLayout.dragOriginX(start: start.minX, delta: dx, width: start.width, screen: screen)
+        notch.panel.alphaValue = 0.7
+        notch.panel.setFrameOrigin(NSPoint(x: x, y: start.minY))
+    }
+
+    /// Dropped past the notch: switch to the right side (saved, like choosing it in the menu).
+    /// Dropped anywhere else: snap back to the slot.
+    private func endPanelDrag() {
+        guard let notch, dragStartFrame != nil else { return }
+        dragStartFrame = nil
+        notch.panel.alphaValue = 1
+        let target = NotchLayout.notchScreen(layoutScreens())
+            .map { NotchLayout.dropPlacement(panelMidX: notch.panel.frame.midX, screen: $0) } ?? .notchLeft
+        if target == .right { setPlacement(.right) } else { updatePlacement() }
     }
 
     /// Appearance for the panel. The status item is hidden in left mode, so its button no longer tracks the
@@ -375,6 +400,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSM
         let right = item("오른쪽 (기본)", #selector(menuPlacementRight)); right.state = placement == .right ? .on : .off
         let left = item("노치 왼쪽", #selector(menuPlacementLeft)); left.state = placement == .notchLeft ? .on : .off
         placeMenu.addItem(right); placeMenu.addItem(left)
+        if leftActive {
+            let hint = NSMenuItem(title: "⌘ 드래그로 노치 너머에 놓으면 오른쪽으로", action: nil, keyEquivalent: "")
+            hint.isEnabled = false
+            placeMenu.addItem(.separator()); placeMenu.addItem(hint)
+        }
         if placement == .notchLeft, !leftActive {
             let note = NSMenuItem(title: "노치가 있는 화면이 없어 오른쪽에 표시 중", action: nil, keyEquivalent: "")
             note.isEnabled = false

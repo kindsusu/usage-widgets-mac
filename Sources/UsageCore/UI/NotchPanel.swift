@@ -16,6 +16,10 @@ final class NotchPanel {
         panel.hidesOnDeactivate = false
         panel.becomesKeyOnlyIfNeeded = true
         panel.isMovable = false
+        // A clear window passes clicks on its fully transparent pixels through to the menu bar, so the
+        // gaps between the thin "주 87%  F 87%" glyphs were dead (Claude could not be grabbed, 2026-12-06).
+        // Setting this explicitly makes the whole frame take the mouse.
+        panel.ignoresMouseEvents = false
         panel.isReleasedWhenClosed = false
         panel.animationBehavior = .none
         // The menu bar is kCGMainMenuWindowLevel (24); status item windows sit one above it (25).
@@ -45,6 +49,10 @@ final class NotchItemView: NSView {
     let itemView: StatusItemView
     var onLeftClick: (() -> Void)?
     var onRightClick: (() -> Void)?
+    /// ⌘-drag: horizontal mouse movement since the drag began, in points.
+    var onDragMove: ((CGFloat) -> Void)?
+    /// ⌘-drag released after moving.
+    var onDragEnd: (() -> Void)?
     var highlighted = false { didSet { if highlighted != oldValue { needsDisplay = true } } }
 
     init(itemView: StatusItemView) {
@@ -68,13 +76,34 @@ final class NotchItemView: NSView {
     override func viewDidChangeEffectiveAppearance() { needsDisplay = true }
 
     override func mouseDown(with event: NSEvent) {
+        if event.modifierFlags.contains(.command) { trackDrag(); return }
         if event.modifierFlags.contains(.control) { onRightClick?() } else { onLeftClick?() }
+    }
+
+    /// ⌘-drag, as with the menu bar's own items: the panel follows the mouse until the button is released.
+    /// A ⌘-click that moves less than 3 pt does nothing.
+    private func trackDrag() {
+        guard let window else { return }
+        let startX = NSEvent.mouseLocation.x
+        var moved = false
+        while let event = window.nextEvent(matching: [.leftMouseDragged, .leftMouseUp]) {
+            let dx = NSEvent.mouseLocation.x - startX
+            if event.type == .leftMouseUp {
+                if moved { onDragEnd?() }
+                return
+            }
+            if abs(dx) >= 3 { moved = true }
+            if moved { onDragMove?(dx) }
+        }
     }
     override func rightMouseDown(with event: NSEvent) { onRightClick?() }
     override func accessibilityPerformPress() -> Bool { onLeftClick?(); return true }
     override func accessibilityPerformShowMenu() -> Bool { onRightClick?(); return true }
 
     override func draw(_ dirtyRect: NSRect) {
+        // Near-invisible fill over the whole item, so no pixel is fully transparent to hit-testing.
+        NSColor.black.withAlphaComponent(0.004).setFill()
+        bounds.fill()
         guard highlighted else { return }
         // Like the menu bar's own pressed state: a soft rounded fill behind the item.
         let palette = Palette(appearance: effectiveAppearance)
