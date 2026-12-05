@@ -1,0 +1,15 @@
+#!/bin/sh
+# 사용법: assemble-app.sh <실행파일> <Info.plist> <claude|codex> <출력.app> <실행파일명>
+set -e
+exe=$1; plist=$2; kind=$3; app=$4; name=$5
+here=$(cd "$(dirname "$0")/.." && pwd)
+[ -n "$app" ] && [ -d "$app" ] && rm -r "$app"
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+cp "$exe" "$app/Contents/MacOS/$name"
+cp "$plist" "$app/Contents/Info.plist"
+if ! "$here/packaging/make-icon.sh" "$kind" "$app/Contents/Resources/AppIcon.icns" 2>/dev/null; then
+  echo "경고: 아이콘 생성 실패, 아이콘 없이 진행" >&2
+fi
+codesign --force --deep --sign - "$app"
+codesign --verify --deep --strict "$app"
+echo "생성: $app"

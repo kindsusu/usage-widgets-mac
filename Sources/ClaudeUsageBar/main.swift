@@ -1,2 +1,5 @@
 import UsageCore
-print("placeholder")
+
+MainActor.assumeIsolated {
+    UsageBarApp.run(source: ClaudeSource())
+}

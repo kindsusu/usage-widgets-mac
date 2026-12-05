@@ -1,0 +1,44 @@
+# 사용량 위젯 (macOS 메뉴바)
+
+- 메뉴바 앱 2종: `Claude 사용량`(ClaudeUsageBar), `Codex 사용량`(CodexUsageBar)
+- 각 구독의 사용 한도·리셋 시각을 메뉴바에서 확인
+- 설계: `docs/DESIGN.md`, 화면 캡처: `docs/captures/`
+
+## 요구 사항
+
+- macOS 14 이상
+- Command Line Tools (`xcode-select --install`), Xcode 불필요
+- Claude: Claude Code CLI에 로그인된 상태
+- Codex: ChatGPT.app에 포함된 codex CLI 또는 PATH의 `codex`
+
+## 빌드·설치
+
+```sh
+make            # 릴리스 빌드 후 dist/ 에 .app 2개 생성 (ad-hoc 서명·검증 포함)
+make install    # ~/Applications 에 설치 (실행 중이면 종료 후 교체)
+make run-claude # 설치된 Claude 사용량 실행
+make run-codex  # 설치된 Codex 사용량 실행
+make uninstall  # ~/Applications 에서 제거
+make test       # swift test
+make clean      # dist/, .build 삭제
+```
+
+- 빌드 폴더 변경: `make SCRATCH=.build-pkg`
+- 설치 폴더 변경: `make install INSTALLDIR=/path`
+- 아이콘은 빌드 때 SVG에서 자동 생성 (`packaging/make-icon.sh`)
+- 로그인 시 자동 실행은 앱 안의 설정(SMAppService)에서 켠다
+
+## 처음 실행할 때
+
+- ad-hoc 서명이라 Finder에서 처음 열 때 "확인되지 않은 개발자" 경고가 나오면 우클릭 > 열기
+- Claude: 키체인 항목 `Claude Code-credentials`를 읽기 전용으로 조회. 키체인 접근 허용 창이 뜰 수 있음
+- Codex: codex CLI를 찾지 못하면 설정 필요 상태로 표시
+
+## 보안
+
+- 자격증명은 읽기만 하고 파일에 쓰거나 로그에 남기지 않음
+- 사용량 조회 외의 목적으로 외부에 전송하지 않음
+
+## 메뉴 막대에 아이콘이 안 보일 때
+- 노치가 있는 맥북은 메뉴 막대 오른쪽 공간이 모자라면 새 아이콘을 노치 뒤로 숨깁니다.
+- 우클릭 메뉴의 `메뉴 막대 폭 → 좁게`(56pt)로 줄이거나, ⌘를 누른 채 다른 아이콘을 끌어 빼서 공간을 만드세요.
