@@ -18,7 +18,12 @@ final class StatusItemView: NSView {
 
     override var isFlipped: Bool { true }
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
-    override func viewDidChangeEffectiveAppearance() { needsDisplay = true }
+    /// Called when the menu bar's light/dark appearance changes (the left-of-notch panel copies it).
+    var onAppearanceChange: (() -> Void)?
+    override func viewDidChangeEffectiveAppearance() {
+        needsDisplay = true
+        onAppearanceChange?()
+    }
 
     override func draw(_ dirtyRect: NSRect) {
         let palette = Palette(appearance: effectiveAppearance)

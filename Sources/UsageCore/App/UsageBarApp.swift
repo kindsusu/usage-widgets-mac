@@ -10,6 +10,7 @@ import ServiceManagement
 /// - `USAGE_WIDTH=narrow|default`: menu bar width for this run (not saved).
 /// - `USAGE_POPOVER=1`: open the popover right after launch.
 /// - `USAGE_CARD=1`: show the desktop card for this run (not saved).
+/// - `USAGE_PLACEMENT=left|right`: menu bar placement for this run (not saved); prints the panel frame on each change.
 /// - `USAGE_SNAPSHOT=<dir>`: write item/popover PNGs (light + dark) to `<dir>` after 1.5 s, then quit.
 public enum UsageBarApp {
     @MainActor private static var delegate: AppDelegate?
@@ -38,6 +39,7 @@ public enum UsageBarApp {
 enum Settings {
     static let widthKey = "menuBarWidth"   // "default" | "narrow"
     static let cardKey = "showDesktopCard"
+    static let placementKey = "placement"   // "right" | "notchLeft"
 }
 
 @MainActor
@@ -52,25 +54,43 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSM
     private var cancellables = Set<AnyCancellable>()
     private var narrowOverride: Bool?
     private var cardOverride: Bool?
+    private var placementOverride: Placement?
+    /// Left-of-notch panel; created the first time left mode is used.
+    private var notch: NotchPanel?
+    private var panelItemView: StatusItemView?
+    /// The panel is on screen (left mode and a notched display); the status item then has length 0.
+    private var leftActive = false
+    private var lastPublished: SharedPlacement.Entry?
+    private var placementWork: DispatchWorkItem?
+    private var termSource: DispatchSourceSignal?
+    private var peerWatch: DispatchSourceProcess?
+    private var peerWatchPid: Int32?
 
     init(controller: UsageController, env: [String: String]) {
         self.controller = controller
         self.env = env
         if let w = env["USAGE_WIDTH"] { narrowOverride = (w == "narrow") }
         if env["USAGE_CARD"] == "1" { cardOverride = true }
+        placementOverride = Placement(setting: env["USAGE_PLACEMENT"])
     }
 
     private var narrow: Bool {
         narrowOverride ?? (UserDefaults.standard.string(forKey: Settings.widthKey) == "narrow")
     }
     private var cardEnabled: Bool { cardOverride ?? UserDefaults.standard.bool(forKey: Settings.cardKey) }
+    private var placement: Placement {
+        placementOverride ?? Placement(setting: UserDefaults.standard.string(forKey: Settings.placementKey)) ?? .right
+    }
+    private var itemWidth: CGFloat { narrow ? StatusItemView.narrowWidth : StatusItemView.defaultWidth }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         installMainMenu()
 
-        statusItem = NSStatusBar.system.statusItem(withLength: narrow ? StatusItemView.narrowWidth : StatusItemView.defaultWidth)
+        statusItem = NSStatusBar.system.statusItem(withLength: itemWidth)
         let button = statusItem.button!
         itemView = StatusItemView(kind: kind, content: currentContent(), narrow: narrow)
+        // The status item stays alive in left mode (length 0) so the panel can copy the menu bar appearance.
+        itemView.onAppearanceChange = { [weak self] in self?.syncPanelAppearance() }
         itemView.frame = button.bounds
         itemView.autoresizingMask = [.width, .height]
         button.addSubview(itemView)
@@ -96,11 +116,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSM
 
         NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.controller.refresh() }
+            MainActor.assumeIsolated {
+                self?.controller.refresh()
+                self?.schedulePlacement()
+            }
         }
+        observePlacementTriggers()
+        // `pkill` (make install) sends SIGTERM: quit normally so the left-of-notch slot is released.
+        signal(SIGTERM, SIG_IGN)
+        let term = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
+        term.setEventHandler { NSApp.terminate(nil) }
+        term.resume()
+        termSource = term
 
         controller.start()
         updateItem()
+        updatePlacement()
         if cardEnabled { setCard(visible: true) }
         if let dir = env["USAGE_SNAPSHOT"], !dir.isEmpty {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
@@ -108,6 +139,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSM
                 if let w = self.statusItem.button?.window {
                     print("status item window: \(w.frame) visible=\(w.isVisible) onScreen=\(w.occlusionState.contains(.visible)) button=\(self.statusItem.button!.bounds.size) view=\(self.itemView.frame.size)")
                 }
+                self.printPlacement()
                 SnapshotRenderer.write(controller: self.controller, narrow: self.narrow, to: dir)
                 NSApp.terminate(nil)
             }
@@ -128,32 +160,180 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSM
         let content = currentContent()
         itemView.narrow = narrow
         itemView.content = content
-        statusItem.length = narrow ? StatusItemView.narrowWidth : StatusItemView.defaultWidth
+        statusItem.length = leftActive ? 0 : itemWidth
         statusItem.button?.toolTip = content.accessibilityLabel
         statusItem.button?.setAccessibilityLabel(content.accessibilityLabel)
+        if let panelItemView {
+            panelItemView.narrow = narrow
+            panelItemView.content = content
+            notch?.hostView.setLabel(content.accessibilityLabel)
+        }
+    }
+
+    // MARK: Placement (left of the notch)
+
+    private func observePlacementTriggers() {
+        let center = NotificationCenter.default
+        center.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.schedulePlacement() }
+        }
+        let ws = NSWorkspace.shared.notificationCenter
+        for name in [NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification,
+                     NSWorkspace.activeSpaceDidChangeNotification] {
+            ws.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.schedulePlacement() }
+            }
+        }
+        DistributedNotificationCenter.default().addObserver(forName: SharedPlacement.changed, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.schedulePlacement() }
+        }
+    }
+
+    /// Coalesces bursts (screen changes come in several notifications; the other app's write needs a moment).
+    private func schedulePlacement() {
+        placementWork?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            MainActor.assumeIsolated { self?.updatePlacement() }
+        }
+        placementWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: work)
+    }
+
+    private func layoutScreens() -> [NotchLayout.Screen] {
+        NSScreen.screens.map { s in
+            let id = s.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID
+            return NotchLayout.Screen(frame: s.frame, visibleFrame: s.visibleFrame,
+                                      leftAreaWidth: s.auxiliaryTopLeftArea?.width, safeAreaTop: s.safeAreaInsets.top,
+                                      builtIn: id.map { CGDisplayIsBuiltin($0) != 0 } ?? false)
+        }
+    }
+
+    /// Shows the panel left of the notch, or falls back to the status item (right mode, or no notched display).
+    private func updatePlacement() {
+        guard statusItem != nil else { return }
+        var frame: CGRect?
+        if placement == .notchLeft, let screen = NotchLayout.notchScreen(layoutScreens()) {
+            var claudeWidth: CGFloat?
+            if kind == .codex {
+                let shared = SharedPlacement.read()
+                let isRunning = { (pid: Int32) in SharedPlacement.isRunning(pid, kind: .claude) }
+                claudeWidth = SharedPlacement.claudeLeftWidth(shared, isRunning: isRunning)
+                if let claude = SharedPlacement.decode(shared, for: .claude), isRunning(claude.pid) { watchExit(of: claude.pid) }
+            }
+            frame = NotchLayout.panelFrame(screen: screen, width: itemWidth,
+                                           slotOffset: NotchLayout.slotOffset(for: kind, claudeLeftWidth: claudeWidth))
+        }
+        let wasActive = leftActive
+        if let frame {
+            let notch = ensureNotchPanel()
+            leftActive = true
+            statusItem.length = 0
+            notch.show(frame: frame, appearance: menuBarAppearance)
+        } else {
+            leftActive = false
+            notch?.hide()
+            statusItem.length = itemWidth
+        }
+        if wasActive != leftActive, popover.isShown { popover.performClose(nil) }
+        publishPlacement()
+        if env["USAGE_PLACEMENT"] != nil { printPlacement() }
+    }
+
+    /// NSWorkspace does not report launches/exits of menu bar-only (LSUIElement) apps, and a crash skips
+    /// `applicationWillTerminate`, so watch the other app's process directly and re-place when it exits.
+    private func watchExit(of pid: Int32) {
+        guard peerWatchPid != pid else { return }
+        peerWatch?.cancel()
+        let source = DispatchSource.makeProcessSource(identifier: pid, eventMask: .exit, queue: .main)
+        source.setEventHandler { [weak self] in
+            MainActor.assumeIsolated {
+                self?.peerWatch?.cancel()
+                self?.peerWatch = nil
+                self?.peerWatchPid = nil
+                self?.schedulePlacement()
+            }
+        }
+        source.resume()
+        peerWatch = source
+        peerWatchPid = pid
+    }
+
+    private func ensureNotchPanel() -> NotchPanel {
+        if let notch { return notch }
+        let content = currentContent()
+        let view = StatusItemView(kind: kind, content: content, narrow: narrow)
+        let notch = NotchPanel(itemView: view,
+                               onLeftClick: { [weak self] in self?.togglePopover() },
+                               onRightClick: { [weak self] in self?.showMenuFromItem() })
+        notch.hostView.setLabel(content.accessibilityLabel)
+        panelItemView = view
+        self.notch = notch
+        return notch
+    }
+
+    /// The menu bar's appearance, read from the (zero-width) status bar button; it follows the wallpaper tint.
+    private var menuBarAppearance: NSAppearance {
+        statusItem.button?.effectiveAppearance ?? NSApp.effectiveAppearance
+    }
+
+    private func syncPanelAppearance() {
+        guard let notch, leftActive else { return }
+        notch.panel.appearance = menuBarAppearance
+    }
+
+    private func publishPlacement(leaving: Bool = false) {
+        let entry = SharedPlacement.Entry(leftActive: leftActive && !leaving, width: itemWidth, pid: getpid())
+        guard entry != lastPublished else { return }
+        lastPublished = entry
+        SharedPlacement.publish(entry, for: kind)
+    }
+
+    private func printPlacement() {
+        var line = "placement: \(placement.rawValue) leftActive=\(leftActive)"
+        if let screen = NotchLayout.notchScreen(layoutScreens()) {
+            line += " notchX=\(screen.frame.minX + (screen.leftAreaWidth ?? 0)) menuBarHeight=\(NotchLayout.menuBarHeight(screen))"
+        }
+        print(line)
+        if leftActive, let p = notch?.panel {
+            print("notch panel: \(p.frame) visible=\(p.isVisible) onScreen=\(p.occlusionState.contains(.visible)) level=\(p.level.rawValue) window=\(p.windowNumber) appearance=\(p.effectiveAppearance.name.rawValue)")
+        }
+        fflush(stdout)
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        publishPlacement(leaving: true)
     }
 
     @objc private func statusItemClicked(_ sender: NSStatusBarButton) {
         let event = NSApp.currentEvent
         if event?.type == .rightMouseUp || event?.modifierFlags.contains(.control) == true {
             showMenuFromItem()
-        } else if popover.isShown {
-            popover.performClose(nil)
         } else {
-            showPopover()
+            togglePopover()
         }
     }
 
+    private func togglePopover() {
+        if popover.isShown { popover.performClose(nil) } else { showPopover() }
+    }
+
     private func showPopover() {
-        guard let button = statusItem.button else { return }
         NSApp.activate(ignoringOtherApps: true)
-        popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+        if leftActive, let host = notch?.hostView {
+            popover.show(relativeTo: host.bounds, of: host, preferredEdge: .minY)
+            host.highlighted = true
+        } else if let button = statusItem.button {
+            popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+            button.highlight(true)
+        } else {
+            return
+        }
         popover.contentViewController?.view.window?.makeKey()
-        button.highlight(true)
     }
 
     func popoverDidClose(_ notification: Notification) {
         statusItem.button?.highlight(false)
+        notch?.hostView.highlighted = false
         // The change notice is shown once: gone after the popover that showed it closes.
         controller.dismissNotice()
     }
@@ -179,6 +359,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSM
         widthItem.submenu = widthMenu
         menu.addItem(widthItem)
 
+        let placeItem = NSMenuItem(title: "위치", action: nil, keyEquivalent: "")
+        let placeMenu = NSMenu()
+        placeMenu.autoenablesItems = false
+        let right = item("오른쪽 (기본)", #selector(menuPlacementRight)); right.state = placement == .right ? .on : .off
+        let left = item("노치 왼쪽", #selector(menuPlacementLeft)); left.state = placement == .notchLeft ? .on : .off
+        placeMenu.addItem(right); placeMenu.addItem(left)
+        if placement == .notchLeft, !leftActive {
+            let note = NSMenuItem(title: "노치가 있는 화면이 없어 오른쪽에 표시 중", action: nil, keyEquivalent: "")
+            note.isEnabled = false
+            placeMenu.addItem(.separator()); placeMenu.addItem(note)
+        }
+        placeItem.submenu = placeMenu
+        menu.addItem(placeItem)
+
         let cardItem = item("바탕화면 카드 표시", #selector(menuToggleCard))
         cardItem.state = cardEnabled ? .on : .off
         menu.addItem(cardItem)
@@ -198,6 +392,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSM
 
     private func showMenuFromItem() {
         if popover.isShown { popover.performClose(nil) }
+        if leftActive, let host = notch?.hostView {
+            // Opens under the panel like a status item menu; popUp blocks until the menu closes.
+            host.highlighted = true
+            makeMenu().popUp(positioning: nil, at: NSPoint(x: 0, y: -4), in: host)
+            host.highlighted = false
+            return
+        }
         // Standard trick: attach the menu just for this click so it opens under the item with highlight.
         statusItem.menu = makeMenu()
         statusItem.menu?.delegate = self
@@ -232,6 +433,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSM
     private func setWidth(narrow: Bool) {
         narrowOverride = nil
         UserDefaults.standard.set(narrow ? "narrow" : "default", forKey: Settings.widthKey)
+        updateItem()
+        updatePlacement()
+    }
+
+    @objc private func menuPlacementRight() { setPlacement(.right) }
+    @objc private func menuPlacementLeft() { setPlacement(.notchLeft) }
+    private func setPlacement(_ p: Placement) {
+        placementOverride = nil
+        UserDefaults.standard.set(p.rawValue, forKey: Settings.placementKey)
+        updatePlacement()
         updateItem()
     }
 
