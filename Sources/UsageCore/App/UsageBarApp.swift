@@ -58,13 +58,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSM
     /// Left-of-notch panel; created the first time left mode is used.
     private var notch: NotchPanel?
     private var panelItemView: StatusItemView?
-    /// The panel is on screen (left mode and a notched display); the status item then has length 0.
+    /// The panel is on screen (left mode and a notched display); the status item is then hidden.
     private var leftActive = false
     private var lastPublished: SharedPlacement.Entry?
     private var placementWork: DispatchWorkItem?
     private var termSource: DispatchSourceSignal?
     private var peerWatch: DispatchSourceProcess?
     private var peerWatchPid: Int32?
+    private var appearanceWatch: NSKeyValueObservation?
 
     init(controller: UsageController, env: [String: String]) {
         self.controller = controller
@@ -89,8 +90,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSM
         statusItem = NSStatusBar.system.statusItem(withLength: itemWidth)
         let button = statusItem.button!
         itemView = StatusItemView(kind: kind, content: currentContent(), narrow: narrow)
-        // The status item stays alive in left mode (length 0) so the panel can copy the menu bar appearance.
         itemView.onAppearanceChange = { [weak self] in self?.syncPanelAppearance() }
+        // In left mode the status item is hidden, so the panel follows the system appearance instead.
+        appearanceWatch = NSApp.observe(\.effectiveAppearance) { [weak self] _, _ in
+            DispatchQueue.main.async { MainActor.assumeIsolated { self?.syncPanelAppearance() } }
+        }
         itemView.frame = button.bounds
         itemView.autoresizingMask = [.width, .height]
         button.addSubview(itemView)
@@ -160,7 +164,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSM
         let content = currentContent()
         itemView.narrow = narrow
         itemView.content = content
-        statusItem.length = leftActive ? 0 : itemWidth
+        statusItem.length = itemWidth
         statusItem.button?.toolTip = content.accessibilityLabel
         statusItem.button?.setAccessibilityLabel(content.accessibilityLabel)
         if let panelItemView {
@@ -227,12 +231,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSM
         if let frame {
             let notch = ensureNotchPanel()
             leftActive = true
-            statusItem.length = 0
+            // Hide the status item completely: at length 0 macOS still keeps ~16 pt for it and shows a
+            // clipped slice of the mark there (seen 2026-12-06 as a ghost left of the Codex item).
+            statusItem.isVisible = false
             notch.show(frame: frame, appearance: menuBarAppearance)
         } else {
             leftActive = false
             notch?.hide()
             statusItem.length = itemWidth
+            statusItem.isVisible = true
         }
         if wasActive != leftActive, popover.isShown { popover.performClose(nil) }
         publishPlacement()
@@ -271,9 +278,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSM
         return notch
     }
 
-    /// The menu bar's appearance, read from the (zero-width) status bar button; it follows the wallpaper tint.
+    /// Appearance for the panel. The status item is hidden in left mode, so its button no longer tracks the
+    /// menu bar; use the system light/dark setting as the vibrant menu bar appearance instead.
     private var menuBarAppearance: NSAppearance {
-        statusItem.button?.effectiveAppearance ?? NSApp.effectiveAppearance
+        if !leftActive, statusItem.isVisible, let button = statusItem.button { return button.effectiveAppearance }
+        let dark = NSApp.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        return NSAppearance(named: dark ? .vibrantDark : .vibrantLight) ?? NSApp.effectiveAppearance
     }
 
     private func syncPanelAppearance() {
