@@ -333,7 +333,7 @@ struct ClaudeSourceTests {
 @Suite struct ClaudeSetupRetryTests {
     @Test func waitsForLoginButNotAfterDenial() {
         let source = ClaudeSource()
-        #expect(source.setupRetryDelay(for: ClaudeMessages.loginWithCLI) == 60)
+        #expect(source.setupRetryDelay(for: ClaudeMessages.loginWithCLI) == RefreshPolicy.interval)
         #expect(source.setupRetryDelay(for: ClaudeMessages.keychainDenied) == nil)
     }
 }

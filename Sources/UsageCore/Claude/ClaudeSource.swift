@@ -11,8 +11,10 @@ public final class ClaudeSource: UsageSource, @unchecked Sendable {
     /// After a failed profile read, try again after this long (or sooner if the window set changes).
     static let planRetryAfterFailure: TimeInterval = 30 * 60
     /// While no CLI login exists, look again this often so a fresh login shows up by itself.
-    /// The Keychain item is readable without a prompt in that state; only a denied prompt stops this.
-    static let loginWaitInterval: TimeInterval = 60
+    /// This check reads only the Keychain (no API call), but it still uses the same 180 s as
+    /// polling so no path can call more often than the 429 budget (≈30/h measured on Windows).
+    /// A denied Keychain prompt stops this.
+    static let loginWaitInterval: TimeInterval = RefreshPolicy.interval
 
     private let credentials: ClaudeCredentialReading
     private let http: ClaudeHTTPClient

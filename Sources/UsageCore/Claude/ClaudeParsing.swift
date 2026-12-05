@@ -2,7 +2,7 @@ import Foundation
 
 /// User-facing messages of the Claude source. Never interpolate credentials into these.
 enum ClaudeMessages {
-    static let loginWithCLI = "Claude Code CLI에 로그인하면 1분 안에 자동으로 읽습니다. 터미널에서 claude auth login"
+    static let loginWithCLI = "Claude Code CLI에 로그인하면 3분 안에 자동으로 읽습니다. 터미널에서 claude auth login"
     static let keychainDenied = "키체인 접근을 허용해야 사용량을 읽을 수 있습니다."
     static let relogin = "Claude Code를 열어 로그인을 갱신하세요."
     static let keychainUnreadable = "키체인 항목을 읽지 못했습니다."
