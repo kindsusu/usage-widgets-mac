@@ -61,4 +61,11 @@ public enum UsageError: Error, Sendable, Equatable {
 public protocol UsageSource: Sendable {
     var kind: AppKind { get }
     func fetch() async throws -> UsageSnapshot
+    /// How long to wait before checking again by itself after `needsSetup(message)`.
+    /// nil = only on a manual refresh or wake (for setups whose check could prompt the user).
+    func setupRetryDelay(for message: String) -> TimeInterval?
+}
+
+extension UsageSource {
+    public func setupRetryDelay(for message: String) -> TimeInterval? { nil }
 }

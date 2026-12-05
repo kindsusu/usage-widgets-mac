@@ -10,6 +10,9 @@ public final class ClaudeSource: UsageSource, @unchecked Sendable {
     static let planRefreshInterval: TimeInterval = 6 * 3600
     /// After a failed profile read, try again after this long (or sooner if the window set changes).
     static let planRetryAfterFailure: TimeInterval = 30 * 60
+    /// While no CLI login exists, look again this often so a fresh login shows up by itself.
+    /// The Keychain item is readable without a prompt in that state; only a denied prompt stops this.
+    static let loginWaitInterval: TimeInterval = 60
 
     private let credentials: ClaudeCredentialReading
     private let http: ClaudeHTTPClient
@@ -29,6 +32,10 @@ public final class ClaudeSource: UsageSource, @unchecked Sendable {
         self.credentials = credentials
         self.http = http
         self.now = now
+    }
+
+    public func setupRetryDelay(for message: String) -> TimeInterval? {
+        message == ClaudeMessages.loginWithCLI ? Self.loginWaitInterval : nil
     }
 
     public func fetch() async throws -> UsageSnapshot {

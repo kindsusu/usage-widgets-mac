@@ -73,7 +73,7 @@ struct ClaudeCredentialTests {
     @Test func desktopAppOnlyItemNeedsSetup() {
         // Current state on this Mac: only Claude desktop app MCP entries, no claudeAiOauth.
         let json = #"{"mcpOAuth":{"some-server|abc":{"accessToken":"x","expiresAt":0}}}"#
-        #expect(throws: UsageError.needsSetup("Claude Code CLI에서 로그인하면 사용량을 읽을 수 있습니다. 터미널에서 claude 실행 후 /login")) {
+        #expect(throws: UsageError.needsSetup(ClaudeMessages.loginWithCLI)) {
             try ClaudeParsing.accessToken(fromCredentials: Data(json.utf8), now: now)
         }
     }
@@ -327,5 +327,13 @@ struct ClaudeSourceTests {
         }
         let src = ClaudeSource(credentials: FakeCredentials(result: .success(creds())), http: Down(), now: { Clock().date })
         await #expect(throws: UsageError.failed(ClaudeMessages.network)) { try await src.fetch() }
+    }
+}
+
+@Suite struct ClaudeSetupRetryTests {
+    @Test func waitsForLoginButNotAfterDenial() {
+        let source = ClaudeSource()
+        #expect(source.setupRetryDelay(for: ClaudeMessages.loginWithCLI) == 60)
+        #expect(source.setupRetryDelay(for: ClaudeMessages.keychainDenied) == nil)
     }
 }

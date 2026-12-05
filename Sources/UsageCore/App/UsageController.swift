@@ -79,8 +79,10 @@ public final class UsageController: ObservableObject {
                 state.status = .rateLimited(until: now.addingTimeInterval(delay))
                 schedule(after: delay)
             case .needsSetup(let message):
-                // Don't re-prompt (Keychain) on a timer; the popover button and wake retry.
+                // Re-check on a timer only when the source says the check is silent
+                // (Claude: token not there yet). A denied Keychain prompt is never repeated by itself.
                 state.status = .needsSetup(message)
+                if let delay = source.setupRetryDelay(for: message) { schedule(after: delay) }
             case .needsLogin(let message):
                 state.status = .needsLogin(message)
                 schedule(after: RefreshPolicy.interval)
