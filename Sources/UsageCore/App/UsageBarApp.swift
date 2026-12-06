@@ -11,6 +11,8 @@ import ServiceManagement
 /// - `USAGE_POPOVER=1`: open the popover right after launch.
 /// - `USAGE_CARD=1`: show the desktop card for this run (not saved).
 /// - `USAGE_PLACEMENT=left|right`: menu bar placement for this run (not saved); prints the panel frame on each change.
+/// - `USAGE_COMPANION=0|1`: "앱 켤 때만 표시" for this run (not saved).
+/// - `USAGE_COMPANION_ID=<bundle id>`: use another app as the companion (checks, e.g. `com.apple.TextEdit`).
 /// - `USAGE_SNAPSHOT=<dir>`: write item/popover PNGs (light + dark) to `<dir>` after 1.5 s, then quit.
 public enum UsageBarApp {
     @MainActor private static var delegate: AppDelegate?
@@ -40,6 +42,7 @@ enum Settings {
     static let widthKey = "menuBarWidth"   // "default" | "narrow"
     static let cardKey = "showDesktopCard"
     static let placementKey = "placement"   // "right" | "notchLeft"
+    static let companionKey = "showOnlyWithApp"
 }
 
 @MainActor
@@ -68,6 +71,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSM
     private var peerWatch: DispatchSourceProcess?
     private var peerWatchPid: Int32?
     private var appearanceWatch: NSKeyValueObservation?
+    private var companionOverride: Bool?
+    /// Reopened by hand while the companion app was closed: show until the companion next launches or quits.
+    private var forcedShown = false
 
     init(controller: UsageController, env: [String: String]) {
         self.controller = controller
@@ -75,6 +81,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSM
         if let w = env["USAGE_WIDTH"] { narrowOverride = (w == "narrow") }
         if env["USAGE_CARD"] == "1" { cardOverride = true }
         placementOverride = Placement(setting: env["USAGE_PLACEMENT"])
+        if let c = env["USAGE_COMPANION"] { companionOverride = (c == "1") }
+        // Snapshots and fixture runs always show.
+        if env["USAGE_SNAPSHOT"] != nil || env["USAGE_FIXTURE"] != nil { companionOverride = companionOverride ?? false }
+    }
+
+    private var companionOnly: Bool { companionOverride ?? UserDefaults.standard.bool(forKey: Settings.companionKey) }
+    private var companionIDs: Set<String> {
+        if let id = env["USAGE_COMPANION_ID"], !id.isEmpty { return [id] }
+        return Companion.bundleIDs(for: kind)
+    }
+    private var companionRunning: Bool {
+        Companion.isRunning(companionIDs, runningBundleIDs: NSWorkspace.shared.runningApplications.map(\.bundleIdentifier))
+    }
+    /// Hidden everywhere (menu bar, notch panel, desktop card) with polling paused.
+    private var hiddenForCompanion: Bool {
+        Companion.hidden(enabled: companionOnly, companionRunning: companionRunning, forcedShown: forcedShown)
     }
 
     private var narrow: Bool {
@@ -128,6 +150,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSM
             }
         }
         observePlacementTriggers()
+        observeCompanion()
         // `pkill` (make install) sends SIGTERM: quit normally so the left-of-notch slot is released.
         signal(SIGTERM, SIG_IGN)
         let term = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
@@ -135,10 +158,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSM
         term.resume()
         termSource = term
 
+        // "앱 켤 때만 표시" needs the widget to start at login (set with `defaults write` or an older build).
+        if companionOnly, companionOverride == nil, SMAppService.mainApp.status != .enabled { setLogin(true) }
+        controller.setPaused(hiddenForCompanion)
         controller.start()
         updateItem()
         updatePlacement()
-        if cardEnabled { setCard(visible: true) }
+        if cardEnabled, !hiddenForCompanion { setCard(visible: true) }
         if let dir = env["USAGE_SNAPSHOT"], !dir.isEmpty {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
                 guard let self else { return }
@@ -217,6 +243,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSM
     /// Shows the panel left of the notch, or falls back to the status item (right mode, or no notched display).
     private func updatePlacement() {
         guard statusItem != nil, dragStartFrame == nil else { return }
+        if hiddenForCompanion {
+            leftActive = false
+            notch?.hide()
+            statusItem.isVisible = false
+            if popover.isShown { popover.performClose(nil) }
+            publishPlacement()
+            if env["USAGE_PLACEMENT"] != nil { printPlacement() }
+            return
+        }
         var frame: CGRect?
         if placement == .notchLeft, let screen = NotchLayout.notchScreen(layoutScreens()) {
             var claudeWidth: CGFloat?
@@ -303,6 +338,40 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSM
         if target == .right { setPlacement(.right) } else { updatePlacement() }
     }
 
+    // MARK: Companion app ("앱 켤 때만 표시")
+
+    private func observeCompanion() {
+        let center = NSWorkspace.shared.notificationCenter
+        for name in [NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification] {
+            center.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
+                let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+                let id = app?.bundleIdentifier
+                MainActor.assumeIsolated {
+                    guard let self, let id, self.companionIDs.contains(id) else { return }
+                    self.forcedShown = false
+                    self.applyCompanionVisibility()
+                }
+            }
+        }
+    }
+
+    /// Show or hide everything for the companion rule, and pause or resume polling with it.
+    private func applyCompanionVisibility() {
+        let hidden = hiddenForCompanion
+        controller.setPaused(hidden)
+        updatePlacement()
+        setCard(visible: cardEnabled && !hidden)
+    }
+
+    /// Opening the app again (Finder, Spotlight) while it runs hidden shows it until the companion changes.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if hiddenForCompanion {
+            forcedShown = true
+            applyCompanionVisibility()
+        }
+        return false
+    }
+
     /// Appearance for the panel. The status item is hidden in left mode, so its button no longer tracks the
     /// menu bar; use the system light/dark setting as the vibrant menu bar appearance instead.
     private var menuBarAppearance: NSAppearance {
@@ -324,7 +393,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSM
     }
 
     private func printPlacement() {
-        var line = "placement: \(placement.rawValue) leftActive=\(leftActive)"
+        var line = "placement: \(placement.rawValue) leftActive=\(leftActive) hidden=\(hiddenForCompanion) paused=\(controller.paused) statusItemVisible=\(statusItem.isVisible)"
         if let screen = NotchLayout.notchScreen(layoutScreens()) {
             line += " notchX=\(screen.frame.minX + (screen.leftAreaWidth ?? 0)) menuBarHeight=\(NotchLayout.menuBarHeight(screen))"
         }
@@ -419,6 +488,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSM
         let login = item("로그인 시 열기", #selector(menuToggleLogin))
         login.state = SMAppService.mainApp.status == .enabled ? .on : .off
         menu.addItem(login)
+        let companion = item("\(kind == .claude ? "Claude" : "ChatGPT(Codex)") 앱 켤 때만 표시", #selector(menuToggleCompanion))
+        companion.state = companionOnly ? .on : .off
+        menu.addItem(companion)
         menu.addItem(.separator())
         menu.addItem(item("\(name) 사용량 종료", #selector(NSApplication.terminate(_:)), key: "q", target: NSApp))
         return menu
@@ -502,10 +574,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSM
         }
     }
 
+    /// Turning it on also turns on "로그인 시 열기": the widget must already be running to see the app launch.
+    @objc private func menuToggleCompanion() {
+        let next = !companionOnly
+        companionOverride = nil
+        UserDefaults.standard.set(next, forKey: Settings.companionKey)
+        forcedShown = false
+        if next, SMAppService.mainApp.status != .enabled { setLogin(true) }
+        applyCompanionVisibility()
+    }
+
+    /// Turning login off also turns "앱 켤 때만 표시" off: without starting at login it cannot work.
     @objc private func menuToggleLogin() {
+        let on = SMAppService.mainApp.status != .enabled
+        if !on, companionOnly {
+            UserDefaults.standard.set(false, forKey: Settings.companionKey)
+            companionOverride = nil
+            applyCompanionVisibility()
+        }
+        setLogin(on)
+    }
+
+    private func setLogin(_ on: Bool) {
         let service = SMAppService.mainApp
         do {
-            if service.status == .enabled { try service.unregister() } else { try service.register() }
+            if on { try service.register() } else { try service.unregister() }
         } catch {
             // Fails when not running from an .app bundle (e.g. `swift run`).
             let alert = NSAlert()

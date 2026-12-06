@@ -15,6 +15,8 @@ public final class UsageController: ObservableObject {
     private var tickTimer: Timer?
     private var inFlight = false
     private var lastAttempt: Date?
+    /// The widget is hidden (companion app closed): no polling until resumed.
+    public private(set) var paused = false
 
     public init(source: any UsageSource) {
         self.source = source
@@ -36,7 +38,7 @@ public final class UsageController: ObservableObject {
 
     /// `manual` = user asked (menu, ⌘R, popover button): limited to once per 30 s.
     public func refresh(manual: Bool = false) {
-        guard !inFlight else { return }
+        guard !inFlight, !paused else { return }
         let t = Date()
         if case .rateLimited(let until) = state.status, until > t {
             if !manual { schedule(after: until.timeIntervalSince(t)) }
@@ -59,6 +61,20 @@ public final class UsageController: ObservableObject {
             do { result = .success(try await source.fetch()) } catch { result = .failure(error) }
             self.finish(result)
         }
+    }
+
+    /// Stop or restart polling. Resuming polls at once only if the last attempt is at least one
+    /// interval old, otherwise when that interval is up.
+    public func setPaused(_ value: Bool) {
+        guard value != paused else { return }
+        paused = value
+        if value {
+            pollTimer?.invalidate()
+            pollTimer = nil
+            return
+        }
+        let wait = RefreshPolicy.resumeWait(lastAttempt: lastAttempt, now: Date())
+        if wait > 0 { schedule(after: wait) } else { refresh() }
     }
 
     public func dismissNotice() { state.notice = nil }
@@ -98,6 +114,7 @@ public final class UsageController: ObservableObject {
 
     private func schedule(after delay: TimeInterval) {
         pollTimer?.invalidate()
+        guard !paused else { pollTimer = nil; return }
         pollTimer = Timer.scheduledTimer(withTimeInterval: max(1, delay), repeats: false) { [weak self] _ in
             MainActor.assumeIsolated { self?.refresh() }
         }

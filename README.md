@@ -35,6 +35,14 @@ make clean      # dist/, .build 삭제
 - Claude: 로그인 토큰(약 8시간)이 만료 1분 전이 되면 앱이 직접 갱신하고, 새 토큰을 같은 키체인 항목에 `/usr/bin/security`로 다시 씀 (Claude Code CLI와 같은 방식·같은 잠금 사용). 갱신이 거절되면 `claude auth login` 안내
 - Codex: codex CLI를 찾지 못하면 설정 필요 상태로 표시
 
+## 앱 켤 때만 표시
+- 우클릭 메뉴의 `Claude 앱 켤 때만 표시`(Codex 위젯은 `ChatGPT(Codex) 앱 켤 때만 표시`)를 켜면, 짝 앱이 실행 중일 때만 위젯이 보입니다.
+  - 짝 앱: Claude 데스크톱 앱(`com.anthropic.claudefordesktop`), ChatGPT(Codex) 앱(`com.openai.codex`)
+  - macOS에는 "다른 앱이 켜질 때 함께 켜기"가 없어서, 위젯은 로그인 때 숨은 채로 실행됩니다. 켜면 `로그인 시 열기`도 함께 켜지고, `로그인 시 열기`를 끄면 이 설정도 꺼집니다.
+  - 숨어 있는 동안에는 사용량을 조회하지 않습니다. 다시 나타날 때 마지막 조회 후 3분이 지났으면 바로, 아니면 3분이 찬 뒤 조회합니다.
+  - 짝 앱이 꺼져 있을 때 위젯 앱을 Finder·Spotlight로 다시 열면, 짝 앱을 다음에 켜거나 끌 때까지 보입니다(설정을 끌 때 사용).
+  - Claude Code를 터미널에서만 쓰는 날에는 Claude 위젯이 보이지 않으니, 그럴 땐 이 설정을 끄세요.
+
 ## 보안
 
 - 자격증명은 원래 있던 키체인 항목(`Claude Code-credentials`)에만 갱신해 쓰고, 파일·로그·오류 메시지에 남기지 않음

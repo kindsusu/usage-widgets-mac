@@ -37,7 +37,7 @@ Shared types are in `Sources/UsageCore/Model.swift`. Do not change their public 
 - Plan or window-set change (compare plan + set of window ids) after the first successful read → one-time notice `Ultra 요금제로 변경됨 · 한도 2개`, dismissable. First read is just the baseline.
 
 ## Right-click menu (also from `•••`)
-새로고침 (⌘R) · 메뉴 막대 폭: 기본 / 좁게 · 바탕화면 카드 표시 (default off) · 로그인 시 열기 (SMAppService.mainApp) · 구분선 · 종료 (⌘Q). Settings persist in UserDefaults.
+새로고침 (⌘R) · 메뉴 막대 폭: 기본 / 좁게 · 바탕화면 카드 표시 (default off) · 로그인 시 열기 (SMAppService.mainApp) · `<앱> 앱 켤 때만 표시` (see "Companion mode") · 구분선 · 종료 (⌘Q). Settings persist in UserDefaults.
 
 ## Desktop card (v1, off by default)
 A small non-activating floating `NSPanel` at desktop level showing the same SwiftUI content as the popover (without header buttons), draggable, position remembered.
@@ -85,3 +85,13 @@ On a notched MacBook a crowded right side makes macOS hide new status items behi
 - ⌘-drag (like the system's own status items): the panel follows the mouse horizontally (kept on screen, 70 % opaque, popover closed) and re-placement is paused while dragging. Released with its centre on or right of the notch's left edge → placement saved as `right`, same as the menu; released anywhere else → snaps back to its slot. A ⌘-click that moves < 3 pt does nothing. Pure parts: `NotchLayout.dragOriginX`, `NotchLayout.dropPlacement`. There is no drag from the right side to the left: on macOS 27 the status items are not windows of our process (the on-screen window list shows none for any right-side item, ours included), so ⌘-drag there happens inside the system and the app is never told where the icon was dropped. Use the menu. The panel sets `ignoresMouseEvents = false` and paints a 0.4 % black fill: a clear window otherwise lets clicks on fully transparent pixels fall through to the menu bar, which left the gaps between Claude's thin glyphs dead (seen 2026-12-06). The `위치` menu shows the hint `⌘ 드래그로 노치 너머에 놓으면 오른쪽으로` while the panel is shown.
 - Debug: `USAGE_PLACEMENT=left|right` forces the placement for one run without saving and prints the panel frame on each change; `USAGE_SNAPSHOT` also prints `placement:` and `notch panel:` lines. Example: `USAGE_FIXTURE=claude-ultra USAGE_PLACEMENT=left .build/debug/ClaudeUsageBar` → `notch panel: (667.0, 1084.0, 98.0, 33.0) … onScreen=true level=25`.
 - Known trade-off: the panel sits on top of the menu bar. If the frontmost app's menu titles reach that area (many or long menus), the panel covers their right end; switch back to `오른쪽` for such apps. With an auto-hidden menu bar the panel stays visible in the strip next to the notch.
+
+## Companion mode ("앱 켤 때만 표시")
+- UserDefaults `showOnlyWithApp` (Bool, default off). Companion bundle ids (`Companion.bundleIDs`): Claude → `com.anthropic.claudefordesktop`; Codex → `com.openai.codex` (shipped as `/Applications/ChatGPT.app` on this Mac, checked 2026-12-07).
+- macOS cannot launch an app when another launches, so the widget starts at login and hides while the companion is not running: status item `isVisible = false`, notch panel hidden (and `leftActive = false` published, so the other widget takes the slot next to the notch), desktop card hidden, popover closed.
+- Polling pauses while hidden (`UsageController.setPaused`: timer cancelled, `refresh` ignored, nothing rescheduled). On resume it polls at once only if the last attempt is ≥ `RefreshPolicy.interval` (180 s) old, else when that interval is up (`RefreshPolicy.resumeWait`), so launch/quit cycles never poll faster than the 180 s rule.
+- Triggers: `NSWorkspace` did-launch / did-terminate for the companion bundle id (regular apps are reported), checked once at launch from `runningApplications`.
+- Turning the mode on registers the login item if needed (also at launch when the setting was written by hand); turning `로그인 시 열기` off turns the mode off.
+- Reopening the widget app by hand (`applicationShouldHandleReopen`) while hidden shows it until the companion next launches or quits, so the menu stays reachable.
+- Checks: `USAGE_COMPANION=0|1` (this run only; fixture and snapshot runs default to off) and `USAGE_COMPANION_ID=<bundle id>`. Verified 2026-12-07 with Calculator as the companion in both placements: hidden + paused → launch: shown + polling → quit: hidden + paused. Do not verify by quitting the Claude desktop app: Claude Code sessions run inside it.
+

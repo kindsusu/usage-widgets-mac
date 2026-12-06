@@ -23,6 +23,13 @@ public struct RefreshPolicy: Sendable, Equatable {
         return delay
     }
 
+    /// Seconds to wait after polling resumes (the widget was hidden); 0 = now.
+    /// Keeps hide/show cycles from polling faster than `interval`.
+    public static func resumeWait(lastAttempt: Date?, now: Date) -> TimeInterval {
+        guard let last = lastAttempt else { return 0 }
+        return max(0, interval - now.timeIntervalSince(last))
+    }
+
     /// Seconds to wait before a manual refresh may run; 0 = now.
     public static func manualWait(lastAttempt: Date?, now: Date) -> TimeInterval {
         guard let last = lastAttempt else { return 0 }
