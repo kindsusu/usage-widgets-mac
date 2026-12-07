@@ -20,7 +20,7 @@ Shared types are in `Sources/UsageCore/Model.swift`. Do not change their public 
   - Rendering SVG strings through `NSImage(data:)` works on this Mac (verified, gradients included); set `image.size` explicitly.
 - Text colour follows the menu bar appearance (`NSStatusBarButton.effectiveAppearance`): light `#172033`, dark `#f3f6fb`. Track: light `#17203326`, dark `#f3f6fb30`.
 - Bar fill by **remaining** %: >50 green, ≤50 amber, ≤20 red. Tokens light/dark: green `#18864b`/`#47c77d`, amber `#c27612`/`#e6a842`, red `#c53532`/`#ff716c`.
-- A row whose remaining ≤20 % shows the countdown to reset in its value slot instead of % (default width only): `42분`, `3시간`, `2일`. % stays in the tooltip, accessibility label and popover.
+- The value slot always shows remaining %, however low. The reset time is in the tooltip, accessibility label and popover. (Until 2026-12-07 a row at ≤20 % showed the countdown to reset instead, e.g. `2일`; the user read it as days left and asked for % back.)
 - Error states keep the last good rows and put a small glyph under the mark: stale `◷`, error `×`, rate-limited `Ⅱ`. With no data at all the rows area shows a short word: `로그인`, `설정`, `한도 없음`.
 - Accessibility label (also the tooltip): `Claude 사용량, Max(5x), 5시간 64% 남음, 여유, 42분 후 초기화, 주간 전체 49% 남음, 주의, 2일 2시간 후 초기화`.
 

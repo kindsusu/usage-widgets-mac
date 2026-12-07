@@ -7,14 +7,6 @@ public enum TimeText {
         max(1, Int((date.timeIntervalSince(now) / 60).rounded(.up)))
     }
 
-    /// Menu bar countdown, one unit: `42분`, `3시간`, `2일`.
-    public static func countdown(to date: Date, now: Date) -> String {
-        let m = minutes(until: date, now: now)
-        if m >= 1440 { return "\(m / 1440)일" }
-        if m >= 60 { return "\(m / 60)시간" }
-        return "\(m)분"
-    }
-
     /// Duration in up to two units without a suffix: `42분`, `1시간 5분`, `2일 2시간`.
     public static func duration(minutes m: Int) -> String {
         let days = m / 1440, hours = m % 1440 / 60, mins = m % 60

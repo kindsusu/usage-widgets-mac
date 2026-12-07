@@ -75,14 +75,6 @@ private func win(_ id: String, _ remaining: Double, minutes: Double? = nil, shor
 }
 
 @Suite struct TimeTextTests {
-    @Test func countdown() {
-        #expect(TimeText.countdown(to: now.addingTimeInterval(42 * 60), now: now) == "42분")
-        #expect(TimeText.countdown(to: now.addingTimeInterval(41 * 60 + 5), now: now) == "42분")
-        #expect(TimeText.countdown(to: now.addingTimeInterval(3 * 3600 + 600), now: now) == "3시간")
-        #expect(TimeText.countdown(to: now.addingTimeInterval(4260 * 60), now: now) == "2일")
-        #expect(TimeText.countdown(to: now.addingTimeInterval(-5), now: now) == "1분")
-    }
-
     @Test func relative() {
         #expect(TimeText.relativeReset(to: now.addingTimeInterval(42 * 60), now: now) == "42분 후")
         #expect(TimeText.relativeReset(to: now.addingTimeInterval(3015 * 60), now: now) == "2일 2시간 후")
@@ -119,10 +111,10 @@ private func win(_ id: String, _ remaining: Double, minutes: Double? = nil, shor
         #expect(c.cue == nil)
     }
 
-    @Test func lowRowShowsCountdownOnlyAtDefaultWidthWhenFresh() {
+    @Test func lowRowStillShowsPercent() {
         let pro = UsageSnapshot(plan: "Pro", windows: [win("5h", 18, minutes: 42, short: "5h"), win("weekly", 68, minutes: 3015, short: "주")], fetchedAt: now)
         let fresh = UsageState(kind: .claude, snapshot: pro, status: .ok)
-        #expect(StatusItemContent.make(fresh, narrow: false, now: now).rows.map(\.value) == ["42분", "68%"])
+        #expect(StatusItemContent.make(fresh, narrow: false, now: now).rows.map(\.value) == ["18%", "68%"])
         #expect(StatusItemContent.make(fresh, narrow: true, now: now).rows.map(\.value) == ["18%"])
         let failed = UsageState(kind: .claude, snapshot: pro, status: .failed("x"))
         let c = StatusItemContent.make(failed, narrow: false, now: now)
@@ -134,7 +126,7 @@ private func win(_ id: String, _ remaining: Double, minutes: Double? = nil, shor
         let s = UsageSnapshot(plan: "pro", windows: [win("5h", 70, minutes: 42), win("weekly", 55, minutes: 3015), win("limit-x", 16, minutes: 4260)], fetchedAt: now)
         let c = StatusItemContent.make(UsageState(kind: .codex, snapshot: s, status: .ok), narrow: false, now: now)
         #expect(c.cue == "+1")
-        #expect(c.rows.first?.value == "2일")
+        #expect(c.rows.first?.value == "16%")
         #expect(c.accessibilityLabel.hasSuffix("다른 한도 1개"))
     }
 

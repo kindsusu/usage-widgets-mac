@@ -5,7 +5,7 @@ public struct StatusRow: Sendable, Equatable {
     public var label: String
     public var remaining: Int
     public var level: UsageLevel
-    /// `64%`, or the reset countdown (`42분`) for a low row at default width.
+    /// Always the remaining percentage, e.g. `64%`. The reset time lives in the tooltip and popover.
     public var value: String
 }
 
@@ -21,14 +21,10 @@ public struct StatusItemContent: Sendable, Equatable {
     public static func make(_ state: UsageState, narrow: Bool, now: Date) -> StatusItemContent {
         let windows = state.windows
         let (shown, hidden) = WindowSelection.menuBar(state.kind, windows, narrow: narrow)
-        let fresh = state.isFresh(now: now)
+        // Always %, never a reset countdown: a low row used to show `2일` here, which read as days left (2026-12-07).
         let rows = shown.map { w -> StatusRow in
             let r = w.remainingPercent
-            var value = "\(r)%"
-            if r <= 20, !narrow, fresh, let reset = w.resetsAt {
-                value = TimeText.countdown(to: reset, now: now)
-            }
-            return StatusRow(label: w.shortLabel, remaining: r, level: UsageLevel(remaining: r), value: value)
+            return StatusRow(label: w.shortLabel, remaining: r, level: UsageLevel(remaining: r), value: "\(r)%")
         }
         let cue = state.statusGlyph(now: now) ?? (hidden > 0 ? "+\(hidden)" : nil)
         var word: String?
