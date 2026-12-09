@@ -1,0 +1,64 @@
+# One workflow for CI and publishing, on purpose (same shape as the Windows widgets).
+#
+# The gate (make test, make apps = build + ad-hoc sign + codesign verify, make selftest) runs on
+# EVERY push to main, every pull request and every tag. Only the publishing steps (tag == VERSION,
+# zips + SHA256SUMS, GitHub Release) are conditioned on a tag, so the gate can never drift from
+# what release day runs.
+#
+# Publishing = pushing a tag. `git push` to main never reaches users; only a Release created here
+# does (the widgets' auto-updater reads github.com/.../releases/latest).
+#
+#   1. bump VERSION, commit, push
+#   2. git tag vX.Y.Z && git push origin vX.Y.Z
+name: release
+
+on:
+  push:
+    branches: ["main"]
+    tags: ["v*"]
+  pull_request:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Toolchain
+        run: |
+          xcode-select -p
+          swift --version
+
+      - name: Test
+        run: make test
+
+      # Universal (arm64 + x86_64) so Intel Macs get the same release.
+      - name: Build apps (ad-hoc signed, codesign verified)
+        run: make apps UNIVERSAL=1
+
+      - name: Self-test (same gate the updater runs)
+        run: |
+          make selftest
+          lipo -info "dist/Claude 사용량.app/Contents/MacOS/ClaudeUsageBar"
+
+      - name: Tag must match VERSION
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: scripts/check-tag.sh "$GITHUB_REF_NAME"
+
+      - name: Release assets (zips + SHA256SUMS)
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: make release-assets
+
+      - name: Create GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" \
+            dist/release/ClaudeUsageBar.zip dist/release/CodexUsageBar.zip dist/release/SHA256SUMS \
+            --title "Usage Widgets $GITHUB_REF_NAME" \
+            --notes "ClaudeUsageBar.zip = Claude 사용량.app, CodexUsageBar.zip = Codex 사용량.app. 설치·첫 실행 방법은 README의 '내려받아 설치' 절. 이미 설치된 앱은 12시간 안에 스스로 업데이트됩니다." \
+            --generate-notes

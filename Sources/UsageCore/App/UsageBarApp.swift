@@ -14,6 +14,9 @@ import ServiceManagement
 /// - `USAGE_COMPANION=0|1`: "앱 켤 때만 표시" for this run (not saved).
 /// - `USAGE_COMPANION_ID=<bundle id>`: use another app as the companion (checks, e.g. `com.apple.TextEdit`).
 /// - `USAGE_SNAPSHOT=<dir>`: write item/popover PNGs (light + dark) to `<dir>` after 1.5 s, then quit.
+/// - `USAGE_UPDATE=0`: no auto-update checks this run (fixture and snapshot runs never check either).
+/// - `USAGE_UPDATE_BASE=<url>`: release base instead of `https://github.com/kindsusu/usage-widgets-mac`
+///   (http only for localhost / 127.0.0.1), for testing the updater against a local server.
 public enum UsageBarApp {
     @MainActor private static var delegate: AppDelegate?
 
@@ -72,6 +75,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSM
     private var peerWatchPid: Int32?
     private var appearanceWatch: NSKeyValueObservation?
     private var companionOverride: Bool?
+    private var updater: AutoUpdater?
     /// Reopened by hand while the companion app was closed: show until the companion next launches or quits.
     private var forcedShown = false
 
@@ -165,6 +169,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSM
         updateItem()
         updatePlacement()
         if cardEnabled, !hiddenForCompanion { setCard(visible: true) }
+        // Release-gated self-update: inert outside an installed .app and in fixture/snapshot runs.
+        let updater = AutoUpdater(env: env)
+        self.updater = updater
+        updater.start()
         if let dir = env["USAGE_SNAPSHOT"], !dir.isEmpty {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
                 guard let self else { return }
@@ -492,6 +500,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSM
         let companion = item("\(kind == .claude ? "Claude" : "ChatGPT(Codex)") 앱 켤 때만 표시", #selector(menuToggleCompanion))
         companion.state = companionOnly ? .on : .off
         menu.addItem(companion)
+        let autoUpdate = item("자동 업데이트", #selector(menuToggleAutoUpdate))
+        autoUpdate.state = AutoUpdater.settingOn ? .on : .off
+        menu.addItem(autoUpdate)
+        let version = NSMenuItem(title: "버전 \(AutoUpdater.currentVersion ?? "개발 빌드")", action: nil, keyEquivalent: "")
+        version.isEnabled = false
+        menu.addItem(version)
         menu.addItem(.separator())
         menu.addItem(item("\(name) 사용량 종료", #selector(NSApplication.terminate(_:)), key: "q", target: NSApp))
         return menu
@@ -583,6 +597,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSM
         forcedShown = false
         if next, SMAppService.mainApp.status != .enabled { setLogin(true) }
         applyCompanionVisibility()
+    }
+
+    /// Saved per app; turning it on checks for a release in ~3 s.
+    @objc private func menuToggleAutoUpdate() {
+        let next = !AutoUpdater.settingOn
+        if let updater { updater.setEnabled(next) } else { UserDefaults.standard.set(next, forKey: UpdateLogic.settingKey) }
     }
 
     /// Turning login off also turns "앱 켤 때만 표시" off: without starting at login it cannot work.
