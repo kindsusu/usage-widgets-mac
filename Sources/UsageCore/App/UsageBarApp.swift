@@ -193,7 +193,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSM
         itemView.narrow = narrow
         itemView.content = content
         statusItem.length = itemWidth
-        statusItem.button?.toolTip = content.accessibilityLabel
+        // No tooltip: this runs every 30 s tick, and re-setting it kept popping the long label up
+        // beside the pointer, unasked (user report 2026-12-09). The popover shows the same details.
         statusItem.button?.setAccessibilityLabel(content.accessibilityLabel)
         if let panelItemView {
             panelItemView.narrow = narrow

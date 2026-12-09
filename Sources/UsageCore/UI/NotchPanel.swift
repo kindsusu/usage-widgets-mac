@@ -66,9 +66,8 @@ final class NotchItemView: NSView {
     }
     required init?(coder: NSCoder) { fatalError() }
 
-    /// Same text for tooltip and accessibility as the status item button.
+    /// Same accessibility text as the status item button. No tooltip (see updateItem).
     func setLabel(_ label: String) {
-        toolTip = label
         setAccessibilityLabel(label)
     }
 
