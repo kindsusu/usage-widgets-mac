@@ -1,5 +1,5 @@
 #!/bin/sh
-# 사용법: make-icon.sh <claude|codex> <출력.icns>
+# 사용법: make-icon.sh <claude|codex|agy> <출력.icns>
 set -e
 here=$(cd "$(dirname "$0")" && pwd)
 tmp=$(mktemp -d)

@@ -1,15 +1,31 @@
 import Foundation
 
-/// Which menu bar app is running. Both apps share UsageCore.
+/// Which menu bar app is running. All apps share UsageCore.
+/// Case order is also the left-of-notch stacking order (first = next to the notch).
 public enum AppKind: String, Sendable, CaseIterable {
-    case claude, codex
-    public var displayName: String { self == .claude ? "Claude" : "Codex" }
+    case claude, codex, agy
+    public var displayName: String {
+        switch self {
+        case .claude: return "Claude"
+        case .codex: return "Codex"
+        case .agy: return "agy"
+        }
+    }
+    /// Executable name, also the release asset name (`<name>.zip`).
+    public var executableName: String {
+        switch self {
+        case .claude: return "ClaudeUsageBar"
+        case .codex: return "CodexUsageBar"
+        case .agy: return "AgyUsageBar"
+        }
+    }
 }
 
 /// One usage limit window exactly as the server returned it.
 /// Window id conventions (menu bar rules depend on them):
 /// - Claude: "5h" (five_hour), "weekly" (seven_day / weekly_all), "weekly-<Model>" (weekly_scoped, e.g. "weekly-Fable").
 /// - Codex: "5h" for windowDurationMins 300, "weekly" for 10080 on the default limit; other buckets use "limit-<limitId>-<slot>".
+/// - agy: "5h" and "weekly" for the first model group (Gemini); other groups use "g<index>-<window>".
 public struct UsageWindow: Sendable, Equatable, Identifiable {
     public var id: String
     /// Popover label, e.g. "5시간", "주간 전체", "주간 · Fable".

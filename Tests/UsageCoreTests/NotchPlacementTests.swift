@@ -99,6 +99,35 @@ private let external = NotchLayout.Screen(
         #expect(claude.minX - codex.maxX == NotchLayout.gap)
     }
 
+    @Test func threeAppStacking() {
+        // agy sits left of whichever of Claude / Codex are there.
+        #expect(NotchLayout.slotOffset(for: .agy, leftWidths: [:]) == 0)
+        #expect(NotchLayout.slotOffset(for: .agy, leftWidths: [.claude: 98]) == 104)
+        #expect(NotchLayout.slotOffset(for: .agy, leftWidths: [.codex: 56]) == 62)
+        #expect(NotchLayout.slotOffset(for: .agy, leftWidths: [.claude: 98, .codex: 56]) == 166)
+        // Earlier apps never move for later ones.
+        #expect(NotchLayout.slotOffset(for: .codex, leftWidths: [.claude: 98, .agy: 56]) == 104)
+        #expect(NotchLayout.slotOffset(for: .claude, leftWidths: [.codex: 98, .agy: 56]) == 0)
+
+        let claude = NotchLayout.panelFrame(screen: builtIn, width: 98, slotOffset: 0)!
+        let codex = NotchLayout.panelFrame(screen: builtIn, width: 56,
+                                           slotOffset: NotchLayout.slotOffset(for: .codex, leftWidths: [.claude: 98]))!
+        let agy = NotchLayout.panelFrame(screen: builtIn, width: 98,
+                                         slotOffset: NotchLayout.slotOffset(for: .agy, leftWidths: [.claude: 98, .codex: 56]))!
+        #expect(!agy.intersects(codex) && !agy.intersects(claude))
+        #expect(codex.minX - agy.maxX == NotchLayout.gap)
+    }
+
+    @Test func leftEntriesOnlyAheadAndRunning() {
+        var values = SharedPlacement.encode(.init(leftActive: true, width: 98, pid: 100), for: .claude)
+        values.merge(SharedPlacement.encode(.init(leftActive: true, width: 56, pid: 200), for: .codex)) { a, _ in a }
+        values.merge(SharedPlacement.encode(.init(leftActive: true, width: 98, pid: 300), for: .agy)) { a, _ in a }
+        #expect(Set(SharedPlacement.leftEntries(values, before: .agy) { _, _ in true }.keys) == [.claude, .codex])
+        #expect(Set(SharedPlacement.leftEntries(values, before: .codex) { _, _ in true }.keys) == [.claude])
+        #expect(SharedPlacement.leftEntries(values, before: .claude) { _, _ in true }.isEmpty)
+        #expect(Set(SharedPlacement.leftEntries(values, before: .agy) { _, pid in pid != 100 }.keys) == [.codex])
+    }
+
     @Test func sharedStateRoundTrip() {
         let entry = SharedPlacement.Entry(leftActive: true, width: 56, pid: 4242)
         let values = SharedPlacement.encode(entry, for: .claude)

@@ -3,7 +3,7 @@ import SwiftUI
 import Combine
 import ServiceManagement
 
-/// Entry point shared by both apps.
+/// Entry point shared by all the apps.
 ///
 /// Environment overrides (for screenshots and checks):
 /// - `USAGE_FIXTURE`: canned data instead of `source`, see `FixtureSource`.
@@ -14,6 +14,7 @@ import ServiceManagement
 /// - `USAGE_COMPANION=0|1`: "앱 켤 때만 표시" for this run (not saved).
 /// - `USAGE_COMPANION_ID=<bundle id>`: use another app as the companion (checks, e.g. `com.apple.TextEdit`).
 /// - `USAGE_SNAPSHOT=<dir>`: write item/popover PNGs (light + dark) to `<dir>` after 1.5 s, then quit.
+/// - `USAGE_SNAPSHOT_DELAY=<seconds>`: wait this long instead of 1.5 s before writing the snapshot.
 /// - `USAGE_UPDATE=0`: no auto-update checks this run (fixture and snapshot runs never check either).
 /// - `USAGE_UPDATE_BASE=<url>`: release base instead of `https://github.com/kindsusu/usage-widgets-mac`
 ///   (http only for localhost / 127.0.0.1), for testing the updater against a local server.
@@ -71,8 +72,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSM
     private var lastPublished: SharedPlacement.Entry?
     private var placementWork: DispatchWorkItem?
     private var termSource: DispatchSourceSignal?
-    private var peerWatch: DispatchSourceProcess?
-    private var peerWatchPid: Int32?
+    /// Exit watchers for the other widgets ahead of this one left of the notch, by pid.
+    private var peerWatches: [Int32: DispatchSourceProcess] = [:]
     private var appearanceWatch: NSKeyValueObservation?
     private var companionOverride: Bool?
     private var updater: AutoUpdater?
@@ -174,7 +175,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSM
         self.updater = updater
         updater.start()
         if let dir = env["USAGE_SNAPSHOT"], !dir.isEmpty {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
+            // USAGE_SNAPSHOT_DELAY: wait longer for a real (non-fixture) read, e.g. agy takes ~5 s.
+            let delay = env["USAGE_SNAPSHOT_DELAY"].flatMap(Double.init) ?? 1.5
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
                 guard let self else { return }
                 if let w = self.statusItem.button?.window {
                     print("status item window: \(w.frame) visible=\(w.isVisible) onScreen=\(w.occlusionState.contains(.visible)) button=\(self.statusItem.button!.bounds.size) view=\(self.itemView.frame.size)")
@@ -263,15 +266,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSM
         }
         var frame: CGRect?
         if placement == .notchLeft, let screen = NotchLayout.notchScreen(layoutScreens()) {
-            var claudeWidth: CGFloat?
-            if kind == .codex {
-                let shared = SharedPlacement.read()
-                let isRunning = { (pid: Int32) in SharedPlacement.isRunning(pid, kind: .claude) }
-                claudeWidth = SharedPlacement.claudeLeftWidth(shared, isRunning: isRunning)
-                if let claude = SharedPlacement.decode(shared, for: .claude), isRunning(claude.pid) { watchExit(of: claude.pid) }
+            var widths: [AppKind: CGFloat] = [:]
+            if kind != AppKind.allCases.first {
+                let ahead = SharedPlacement.leftEntries(SharedPlacement.read(), before: kind) { other, pid in
+                    SharedPlacement.isRunning(pid, kind: other)
+                }
+                for (other, entry) in ahead {
+                    widths[other] = entry.width
+                    watchExit(of: entry.pid)
+                }
             }
             frame = NotchLayout.panelFrame(screen: screen, width: itemWidth,
-                                           slotOffset: NotchLayout.slotOffset(for: kind, claudeLeftWidth: claudeWidth))
+                                           slotOffset: NotchLayout.slotOffset(for: kind, leftWidths: widths))
         }
         let wasActive = leftActive
         if let frame {
@@ -295,20 +301,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSM
     /// NSWorkspace does not report launches/exits of menu bar-only (LSUIElement) apps, and a crash skips
     /// `applicationWillTerminate`, so watch the other app's process directly and re-place when it exits.
     private func watchExit(of pid: Int32) {
-        guard peerWatchPid != pid else { return }
-        peerWatch?.cancel()
+        guard peerWatches[pid] == nil else { return }
         let source = DispatchSource.makeProcessSource(identifier: pid, eventMask: .exit, queue: .main)
         source.setEventHandler { [weak self] in
             MainActor.assumeIsolated {
-                self?.peerWatch?.cancel()
-                self?.peerWatch = nil
-                self?.peerWatchPid = nil
+                self?.peerWatches.removeValue(forKey: pid)?.cancel()
                 self?.schedulePlacement()
             }
         }
         source.resume()
-        peerWatch = source
-        peerWatchPid = pid
+        peerWatches[pid] = source
     }
 
     private func ensureNotchPanel() -> NotchPanel {
@@ -497,7 +499,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSM
         let login = item("로그인 시 열기", #selector(menuToggleLogin))
         login.state = SMAppService.mainApp.status == .enabled ? .on : .off
         menu.addItem(login)
-        let companion = item("\(kind == .claude ? "Claude" : "ChatGPT(Codex)") 앱 켤 때만 표시", #selector(menuToggleCompanion))
+        let companionName: String
+        switch kind {
+        case .claude: companionName = "Claude"
+        case .codex: companionName = "ChatGPT(Codex)"
+        case .agy: companionName = "Antigravity"
+        }
+        let companion = item("\(companionName) 앱 켤 때만 표시", #selector(menuToggleCompanion))
         companion.state = companionOnly ? .on : .off
         menu.addItem(companion)
         let autoUpdate = item("자동 업데이트", #selector(menuToggleAutoUpdate))
@@ -632,10 +640,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSM
 
     /// `로그인 필요` button: open where the user signs in.
     private func openSourceApp() {
-        // Claude Code is a CLI: Terminal is where `claude` → /login happens.
-        let ordered = kind == .claude
-            ? ["/System/Applications/Utilities/Terminal.app"]
-            : ["/Applications/Codex.app", "/Applications/ChatGPT.app", "/System/Applications/Utilities/Terminal.app"]
+        // Claude Code and agy are CLIs: Terminal is where `claude` → /login or `agy` sign-in happens.
+        let ordered = kind == .codex
+            ? ["/Applications/Codex.app", "/Applications/ChatGPT.app", "/System/Applications/Utilities/Terminal.app"]
+            : ["/System/Applications/Utilities/Terminal.app"]
         guard let path = ordered.first(where: { FileManager.default.fileExists(atPath: $0) }) else { return }
         NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: path), configuration: .init())
         popover.performClose(nil)

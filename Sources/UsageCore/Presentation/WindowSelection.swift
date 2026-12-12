@@ -19,6 +19,12 @@ public enum WindowSelection {
         return ids.compactMap(byId)
     }
 
+    /// agy's pair: `5h` + `weekly` of the first group; whatever of the two exists, else the most urgent one.
+    public static func agyPinned(_ windows: [UsageWindow]) -> [UsageWindow] {
+        let pair = ["5h", "weekly"].compactMap { id in windows.first { $0.id == id } }
+        return pair.isEmpty ? Array(sortedByUrgency(windows).prefix(1)) : pair
+    }
+
     /// Rows for the menu bar item and the number of windows left out (`+N`, Codex only).
     public static func menuBar(_ kind: AppKind, _ windows: [UsageWindow], narrow: Bool) -> (rows: [UsageWindow], hidden: Int) {
         switch kind {
@@ -31,13 +37,24 @@ public enum WindowSelection {
         case .codex:
             let rows = Array(sortedByUrgency(windows).prefix(narrow ? 1 : 2))
             return (rows, windows.count - rows.count)
+        case .agy:
+            // The default model group's 5h + weekly pair, like Claude; other groups live in the popover.
+            let pinned = agyPinned(windows)
+            if narrow, let least = pinned.min(by: { $0.remainingPercent < $1.remainingPercent }) {
+                return ([least], 0)
+            }
+            return (pinned, 0)
         }
     }
 
-    /// Popover order: Claude = the menu bar pair first, then the rest by urgency; Codex = by urgency.
+    /// Popover order: Claude / agy = the menu bar pair first, then the rest by urgency; Codex = by urgency.
     public static func popover(_ kind: AppKind, _ windows: [UsageWindow]) -> [UsageWindow] {
-        guard kind == .claude else { return sortedByUrgency(windows) }
-        let pinned = claudePinned(windows)
+        let pinned: [UsageWindow]
+        switch kind {
+        case .claude: pinned = claudePinned(windows)
+        case .agy: pinned = agyPinned(windows)
+        case .codex: return sortedByUrgency(windows)
+        }
         let pinnedIds = Set(pinned.map(\.id))
         return pinned + sortedByUrgency(windows.filter { !pinnedIds.contains($0.id) })
     }

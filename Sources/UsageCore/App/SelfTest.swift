@@ -27,6 +27,10 @@ public enum SelfTest {
             check(false, "codex-json")
         }
 
+        let agy = #"{"status":"SUCCESS","command":{"data":{"groups":[{"name":"Gemini Models","buckets":[{"window":"weekly","remaining_fraction":0.463,"reset_time":"2027-01-15T08:00:00Z"},{"window":"5h","remaining_fraction":1}]}]}}}"#
+        let agySnap = try? AgyParser.parse(stdout: "progress\n" + agy, stderr: "", exitCode: 0, now: now)
+        check(agySnap?.windows.map(\.id) == ["weekly", "5h"] && agySnap?.windows.first?.remainingPercent == 46, "agy-parse")
+
         // Updater logic.
         check(UpdateLogic.decide(currentVersion: "1.0.0", latestTag: "v1.0.1") == .update(tag: "v1.0.1", version: ReleaseVersion("1.0.1")!), "update-decide")
         check(UpdateLogic.tag(fromLocation: "/kindsusu/usage-widgets-mac/releases/tag/v2.0.0") == "v2.0.0", "update-tag")
