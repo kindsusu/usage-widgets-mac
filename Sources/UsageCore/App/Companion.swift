@@ -10,6 +10,9 @@ enum Companion {
         switch kind {
         case .claude: return ["com.anthropic.claudefordesktop"]
         case .codex: return ["com.openai.codex"]
+        // Antigravity (and the separate Antigravity IDE build). Not installed on this Mac;
+        // ids from public app catalogs, 2026-12-11.
+        case .agy: return ["com.google.antigravity", "com.google.antigravity-ide"]
         }
     }
 

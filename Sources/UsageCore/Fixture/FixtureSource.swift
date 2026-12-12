@@ -2,7 +2,8 @@ import Foundation
 
 /// Canned data like the mockup presets, for screenshots and manual checks.
 /// Selected with the `USAGE_FIXTURE` environment variable: a comma-separated list of one preset
-/// (`claude-pro`, `claude-max5x`, `claude-max20x`, `claude-ultra`, `codex-prolite`, `codex-plus`, `codex-pro`)
+/// (`claude-pro`, `claude-max5x`, `claude-max20x`, `claude-ultra`, `codex-prolite`, `codex-plus`, `codex-pro`,
+/// `agy-gemini`, `agy-both`)
 /// and/or one state (`error`, `login`, `setup`, `ratelimited`, `stale`, `empty`, `changed`).
 /// A preset for the other app falls back to this app's default preset.
 public struct FixtureSource: UsageSource {
@@ -16,13 +17,13 @@ public struct FixtureSource: UsageSource {
     public let hangs: Bool
 
     public static let presetNames = ["claude-pro", "claude-max5x", "claude-max20x", "claude-ultra",
-                                     "codex-prolite", "codex-plus", "codex-pro"]
+                                     "codex-prolite", "codex-plus", "codex-pro", "agy-gemini", "agy-both"]
     public static let stateNames = ["error", "login", "setup", "ratelimited", "stale", "empty", "changed"]
 
     public init(kind: AppKind, spec: String, now: Date = Date()) {
         let tokens = spec.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces).lowercased() }
         let named = tokens.first { $0.hasPrefix(kind.rawValue + "-") && Self.presetNames.contains($0) }
-        let preset = named ?? (kind == .claude ? "claude-max5x" : "codex-plus")
+        let preset = named ?? Self.defaults(kind).preset
         let state = tokens.first { Self.stateNames.contains($0) }
         // Last good read 8 minutes ago; reset times stay anchored to now.
         func old(_ name: String) -> UsageSnapshot? {
@@ -47,18 +48,18 @@ public struct FixtureSource: UsageSource {
             seed = old(preset)
             hangs = true
         case "login":
-            failure = .needsLogin(kind == .claude ? "Claude Code에서 로그인하세요" : "Codex에서 로그인하세요")
+            failure = .needsLogin(PopoverContent.loginFallback(kind))
         case "setup":
             failure = .needsSetup(kind == .claude
                 ? "Claude Code CLI에서 로그인하면 사용량을 읽을 수 있습니다. 터미널에서 claude 실행 후 /login"
-                : "Codex를 찾을 수 없습니다. ChatGPT 앱 또는 Codex CLI를 설치한 뒤 경로를 확인하세요.")
+                : PopoverContent.setupFallback(kind))
         case "empty":
             snapshot.windows = []
             snapshot.extras = []
         case "changed":
-            if named == nil { snapshot = Self.preset(kind == .claude ? "claude-ultra" : "codex-pro", now: now)! }
-            let old = kind == .claude ? "claude-max5x" : "codex-prolite"
-            let alt = kind == .claude ? "claude-pro" : "codex-plus"
+            let d = Self.defaults(kind)
+            if named == nil { snapshot = Self.preset(d.changed, now: now)! }
+            let (old, alt) = (d.old, d.alt)
             seed = Self.preset(named == old ? alt : old, now: now.addingTimeInterval(-180))
         default:
             break
@@ -67,6 +68,15 @@ public struct FixtureSource: UsageSource {
         self.seed = seed
         self.failure = failure
         self.hangs = hangs
+    }
+
+    /// Per app: default preset, the one `changed` shows, and the two it may have changed from.
+    static func defaults(_ kind: AppKind) -> (preset: String, changed: String, old: String, alt: String) {
+        switch kind {
+        case .claude: return ("claude-max5x", "claude-ultra", "claude-max5x", "claude-pro")
+        case .codex: return ("codex-plus", "codex-pro", "codex-prolite", "codex-plus")
+        case .agy: return ("agy-both", "agy-both", "agy-gemini", "agy-gemini")
+        }
     }
 
     public func fetch() async throws -> UsageSnapshot {
@@ -101,6 +111,16 @@ public struct FixtureSource: UsageSource {
             let bonus = w("limit-bonus-secondary", "주간 · 추가 버킷", "추", remaining: 16, minutes: 4260, duration: 10080)
             return UsageSnapshot(plan: "pro", windows: [hourly(70), weekly(55), bonus],
                                  extras: ["크레딧 120 · 초기화권 1회"], fetchedAt: now)
+        case "agy-gemini":
+            let w5 = w("5h", "5시간 · Gemini", "5h", remaining: 100, minutes: 42, duration: 300)
+            let ww = w("weekly", "주간 · Gemini", "주", remaining: 46, minutes: 3015, duration: 10080)
+            return UsageSnapshot(plan: "Antigravity", windows: [ww, w5], fetchedAt: now)
+        case "agy-both":
+            let w5 = w("5h", "5시간 · Gemini", "5h", remaining: 72, minutes: 42, duration: 300)
+            let ww = w("weekly", "주간 · Gemini", "주", remaining: 46, minutes: 3015, duration: 10080)
+            let cw = w("g1-weekly", "주간 · Claude and GPT", "C", remaining: 88, minutes: 4260, duration: 10080)
+            let c5 = w("g1-5h", "5시간 · Claude and GPT", "C", remaining: 31, minutes: 120, duration: 300)
+            return UsageSnapshot(plan: "Antigravity", windows: [ww, w5, cw, c5], fetchedAt: now)
         default: return nil
         }
     }

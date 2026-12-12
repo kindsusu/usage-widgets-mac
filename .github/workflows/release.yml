@@ -58,7 +58,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "$GITHUB_REF_NAME" \
-            dist/release/ClaudeUsageBar.zip dist/release/CodexUsageBar.zip dist/release/SHA256SUMS \
+            dist/release/ClaudeUsageBar.zip dist/release/CodexUsageBar.zip dist/release/AgyUsageBar.zip dist/release/SHA256SUMS \
             --title "Usage Widgets $GITHUB_REF_NAME" \
-            --notes "ClaudeUsageBar.zip = Claude 사용량.app, CodexUsageBar.zip = Codex 사용량.app. 설치·첫 실행 방법은 README의 '내려받아 설치' 절. 이미 설치된 앱은 12시간 안에 스스로 업데이트됩니다." \
+            --notes "ClaudeUsageBar.zip = Claude 사용량.app, CodexUsageBar.zip = Codex 사용량.app, AgyUsageBar.zip = agy 사용량.app. 설치·첫 실행 방법은 README의 '내려받아 설치' 절. 이미 설치된 앱은 12시간 안에 스스로 업데이트됩니다." \
             --generate-notes

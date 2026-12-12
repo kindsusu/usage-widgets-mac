@@ -1,5 +1,5 @@
 #!/bin/sh
-# 사용법: assemble-app.sh <실행파일> <Info.plist> <claude|codex> <출력.app> <실행파일명>
+# 사용법: assemble-app.sh <실행파일> <Info.plist> <claude|codex|agy> <출력.app> <실행파일명>
 set -e
 exe=$1; plist=$2; kind=$3; app=$4; name=$5
 here=$(cd "$(dirname "$0")/.." && pwd)

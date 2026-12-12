@@ -41,6 +41,22 @@ public struct PopoverContent: Sendable, Equatable {
     public var buttonAction: PopoverAction
     public var buttonEnabled: Bool
 
+    static func loginFallback(_ kind: AppKind) -> String {
+        switch kind {
+        case .claude: return "Claude Code에서 로그인하세요"
+        case .codex: return "Codex에서 로그인하세요"
+        case .agy: return "터미널에서 agy를 실행해 로그인하세요."
+        }
+    }
+
+    static func setupFallback(_ kind: AppKind) -> String {
+        switch kind {
+        case .claude: return "사용량을 읽으려면 macOS 키체인 접근을 허용하세요."
+        case .codex: return "Codex를 찾을 수 없습니다. ChatGPT 앱 또는 Codex CLI를 설치한 뒤 경로를 확인하세요."
+        case .agy: return AgySource.notFound
+        }
+    }
+
     public static func make(_ state: UsageState, now: Date, calendar: Calendar = .current) -> PopoverContent {
         let name = state.kind.displayName
         let windows = WindowSelection.popover(state.kind, state.windows)
@@ -68,14 +84,16 @@ public struct PopoverContent: Sendable, Equatable {
             button.2 = false
         case .needsLogin(let message):
             callout = Callout(title: "로그인 필요",
-                              message: message.isEmpty ? (state.kind == .claude ? "Claude Code에서 로그인하세요" : "Codex에서 로그인하세요") : message)
-            button = (name + " 열기", .openApp, true)
+                              message: message.isEmpty ? loginFallback(state.kind) : message)
+            // agy signs in inside the CLI, so the button opens Terminal.
+            button = (state.kind == .agy ? "터미널 열기" : name + " 열기", .openApp, true)
         case .needsSetup(let message):
-            let fallback = state.kind == .claude
-                ? "사용량을 읽으려면 macOS 키체인 접근을 허용하세요."
-                : "Codex를 찾을 수 없습니다. ChatGPT 앱 또는 Codex CLI를 설치한 뒤 경로를 확인하세요."
-            callout = Callout(title: "처음 설정", message: message.isEmpty ? fallback : message)
-            button.0 = state.kind == .claude ? "다시 확인" : "Codex 찾기"
+            callout = Callout(title: "처음 설정", message: message.isEmpty ? setupFallback(state.kind) : message)
+            switch state.kind {
+            case .claude: button.0 = "다시 확인"
+            case .codex: button.0 = "Codex 찾기"
+            case .agy: button.0 = "agy 찾기"
+            }
         case .loading where state.snapshot == nil:
             callout = Callout(title: "확인 중", message: "사용량을 불러오는 중입니다.")
         case .ok where windows.isEmpty:

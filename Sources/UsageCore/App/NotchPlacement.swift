@@ -47,8 +47,18 @@ enum NotchLayout {
     /// How far left of the nearest slot this app sits. Claude always takes the slot next to the notch.
     /// Codex moves one slot left when Claude is running in left mode (`claudeLeftWidth` != nil).
     static func slotOffset(for kind: AppKind, claudeLeftWidth: CGFloat?) -> CGFloat {
-        guard kind == .codex, let width = claudeLeftWidth, width > 0 else { return 0 }
-        return width + gap
+        slotOffset(for: kind, leftWidths: claudeLeftWidth.map { [.claude: $0] } ?? [:])
+    }
+
+    /// General rule for any number of apps: stack in `AppKind.allCases` order (Claude, Codex, agy), each
+    /// app leaving room for every earlier app that is currently shown left of the notch.
+    static func slotOffset(for kind: AppKind, leftWidths: [AppKind: CGFloat]) -> CGFloat {
+        var offset: CGFloat = 0
+        for other in AppKind.allCases {
+            if other == kind { break }
+            if let w = leftWidths[other], w > 0 { offset += w + gap }
+        }
+        return offset
     }
 
     /// Panel frame in global screen coordinates (origin bottom-left): the full menu bar height,
@@ -73,7 +83,7 @@ enum NotchLayout {
     }
 }
 
-/// State both apps publish so they can stack left of the notch without overlapping.
+/// State the apps publish so they can stack left of the notch without overlapping.
 /// Stored in a shared UserDefaults suite, one set of keys per app; a distributed notification tells the
 /// other app to re-read it.
 enum SharedPlacement {
@@ -106,8 +116,19 @@ enum SharedPlacement {
     /// Width Codex must leave for Claude, or nil when Claude is not running in left mode.
     /// `isRunning` checks the published pid (injected for tests).
     static func claudeLeftWidth(_ values: [String: Any], isRunning: (Int32) -> Bool) -> CGFloat? {
-        guard let e = decode(values, for: .claude), e.leftActive, e.width > 0, e.pid > 0, isRunning(e.pid) else { return nil }
-        return e.width
+        leftEntries(values, before: .codex) { _, pid in isRunning(pid) }[.claude]?.width
+    }
+
+    /// Apps ahead of `kind` in the stacking order that are running in left mode now.
+    static func leftEntries(_ values: [String: Any], before kind: AppKind,
+                            isRunning: (AppKind, Int32) -> Bool) -> [AppKind: Entry] {
+        var out: [AppKind: Entry] = [:]
+        for other in AppKind.allCases {
+            if other == kind { break }
+            guard let e = decode(values, for: other), e.leftActive, e.width > 0, e.pid > 0, isRunning(other, e.pid) else { continue }
+            out[other] = e
+        }
+        return out
     }
 
     // MARK: Store (impure)
@@ -132,7 +153,6 @@ enum SharedPlacement {
     static func isRunning(_ pid: Int32, kind: AppKind) -> Bool {
         guard pid > 0, pid != getpid(), kill(pid, 0) == 0 || errno == EPERM else { return false }
         guard let app = NSRunningApplication(processIdentifier: pid) else { return true }
-        let exe = kind == .claude ? "ClaudeUsageBar" : "CodexUsageBar"
-        return app.executableURL?.lastPathComponent == exe
+        return app.executableURL?.lastPathComponent == kind.executableName
     }
 }

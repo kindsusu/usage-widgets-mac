@@ -18,13 +18,28 @@ public enum BrandMark {
     </linearGradient></defs><path fill="url(#g)" d="\(codexPath)"/></svg>
     """
 
+    /// The Windows agy widget's 16×10 pixel arch, Google blue → purple, centred in a 16×16 box.
+    static let agyPath = "M6 0h4v1H6zM5 1h6v1H5zM4 2h3v1H4zM9 2h3v1H9zM4 3h2v1H4zM10 3h2v1H10zM3 4h3v1H3zM10 4h3v1H10zM3 5h2v1H3zM11 5h2v1H11zM2 6h3v1H2zM11 6h3v1H11zM2 7h2v1H2zM12 7h2v1H12zM1 8h3v1H1zM12 8h3v1H12zM1 9h2v1H1zM13 9h2v1H13z"
+
+    static let agySVG = """
+    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 -3 16 16" shape-rendering="crispEdges">\
+    <defs><linearGradient id="a" x1="0" y1="0" x2="1" y2="0">\
+    <stop offset="0" stop-color="#4285F4"/><stop offset="1" stop-color="#A142F4"/>\
+    </linearGradient></defs><path fill="url(#a)" d="\(agyPath)"/></svg>
+    """
+
     nonisolated(unsafe) private static var cache: [String: NSImage] = [:]
 
     /// The mark at `size` × `size` points. Main thread only.
     public static func image(for kind: AppKind, size: CGFloat) -> NSImage {
         let key = "\(kind.rawValue)-\(size)"
         if let hit = cache[key] { return hit }
-        let svg = kind == .claude ? claudeSVG : codexSVG
+        let svg: String
+        switch kind {
+        case .claude: svg = claudeSVG
+        case .codex: svg = codexSVG
+        case .agy: svg = agySVG
+        }
         let image = NSImage(data: Data(svg.utf8)) ?? NSImage(size: NSSize(width: size, height: size))
         image.size = NSSize(width: size, height: size)
         cache[key] = image
