@@ -399,6 +399,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSM
     private func publishPlacement(leaving: Bool = false) {
         let entry = SharedPlacement.Entry(leftActive: leftActive && !leaving, width: itemWidth, pid: getpid())
         guard entry != lastPublished else { return }
+        // Another running instance of this app owns the slot: leave its entry alone.
+        guard SharedPlacement.mayPublish(SharedPlacement.read(), for: kind, pid: getpid(),
+                                         isRunning: { SharedPlacement.isRunning($1, kind: $0) }) else { return }
         lastPublished = entry
         SharedPlacement.publish(entry, for: kind)
     }

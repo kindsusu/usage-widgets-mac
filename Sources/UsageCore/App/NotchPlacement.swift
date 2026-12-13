@@ -131,6 +131,15 @@ enum SharedPlacement {
         return out
     }
 
+    /// Whether this process may write `kind`'s entry: not while another live instance of the same app owns it.
+    /// A second instance (a snapshot or fixture run of the installed binary, 2026-12-13) used to overwrite the
+    /// entry with its own pid and leave `leftActive = false` on exit, so the real widgets piled up in one slot.
+    static func mayPublish(_ values: [String: Any], for kind: AppKind, pid: Int32,
+                           isRunning: (AppKind, Int32) -> Bool) -> Bool {
+        guard let owner = decode(values, for: kind), owner.pid > 0, owner.pid != pid else { return true }
+        return !isRunning(kind, owner.pid)
+    }
+
     // MARK: Store (impure)
 
     static var store: UserDefaults? { UserDefaults(suiteName: suiteName) }
