@@ -69,6 +69,8 @@ final class StatusItemView: NSView {
             return
         }
 
+        // The value is right-aligned to the 3 pt right padding (x0 + 74 = 95 of 98), so a 9 pt `100%`
+        // (about 26 pt wide) keeps a gap after the bar, which ends at x0 + 45.
         // One row (Codex prolite) uses the same 9 pt value and bar as two rows, centred in the band:
         // an 11 pt `100%` used to run over the end of the bar (2026-12-12).
         let single = content.rows.count == 1
@@ -79,7 +81,7 @@ final class StatusItemView: NSView {
                      in: NSRect(x: x0, y: rowTop, width: 14, height: rowH), align: .center)
             drawBar(row, palette, NSRect(x: x0 + 17, y: rowTop + (rowH - 3) / 2, width: 28, height: 3))
             drawText(row.value, font: .monospacedDigitSystemFont(ofSize: 9, weight: .semibold),
-                     color: palette.itemText, in: NSRect(x: x0 + 48, y: rowTop, width: 24, height: rowH), align: .right)
+                     color: palette.itemText, in: NSRect(x: x0 + 50, y: rowTop, width: 24, height: rowH), align: .right)
         }
     }
 
