@@ -118,6 +118,18 @@ private let external = NotchLayout.Screen(
         #expect(codex.minX - agy.maxX == NotchLayout.gap)
     }
 
+    @Test func secondInstanceDoesNotTakeOverTheEntry() {
+        let owned = SharedPlacement.encode(.init(leftActive: true, width: 98, pid: 100), for: .codex)
+        // A snapshot / fixture run of Codex (pid 200) while the real one (pid 100) is alive: hands off.
+        #expect(!SharedPlacement.mayPublish(owned, for: .codex, pid: 200) { kind, pid in kind == .codex && pid == 100 })
+        // The owner itself, a dead owner (quit, crash, update relaunch) and a first run may write.
+        #expect(SharedPlacement.mayPublish(owned, for: .codex, pid: 100) { _, _ in true })
+        #expect(SharedPlacement.mayPublish(owned, for: .codex, pid: 200) { _, _ in false })
+        #expect(SharedPlacement.mayPublish([:], for: .codex, pid: 200) { _, _ in true })
+        // Another app's entry is not this app's business.
+        #expect(SharedPlacement.mayPublish(owned, for: .agy, pid: 200) { _, _ in true })
+    }
+
     @Test func leftEntriesOnlyAheadAndRunning() {
         var values = SharedPlacement.encode(.init(leftActive: true, width: 98, pid: 100), for: .claude)
         values.merge(SharedPlacement.encode(.init(leftActive: true, width: 56, pid: 200), for: .codex)) { a, _ in a }
