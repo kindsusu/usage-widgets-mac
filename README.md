@@ -2,6 +2,7 @@
 
 - 메뉴바 앱 3종: `Claude 사용량`(ClaudeUsageBar), `Codex 사용량`(CodexUsageBar), `agy 사용량`(AgyUsageBar)
   - agy 앱은 Windows용 [agy-usage-widget-WinOS](https://github.com/kindsusu/agy-usage-widget-WinOS)의 맥 판
+- 아래 [관련 프로젝트](#관련-프로젝트)에 Windows판 위젯 링크가 있음
 - 각 구독의 사용 한도·리셋 시각을 메뉴바에서 확인
 - 설계: `docs/DESIGN.md`, 화면 캡처: `docs/captures/`
 
@@ -105,3 +106,14 @@ git tag v1.0.1 && git push origin v1.0.1
   - 노치 왼쪽 위젯을 ⌘를 누른 채 끌어 노치 위나 그 오른쪽에 놓으면 `오른쪽`으로 바뀝니다. 노치 왼쪽 어딘가에 놓으면 원래 자리로 돌아갑니다.
   - 노치가 있는 화면이 없으면(외장 모니터만 사용 등) 자동으로 오른쪽에 표시하고, 선택은 그대로 저장해 둡니다.
   - 상세: `docs/DESIGN.md`의 "Placement: left of the notch"
+
+## 관련 프로젝트
+
+- [claude-usage-widget-WinOS](https://github.com/kindsusu/claude-usage-widget-WinOS) — Windows용 Claude 사용량 위젯
+- [codex-usage-widget](https://github.com/kindsusu/codex-usage-widget) — Windows용 Codex 사용량 위젯
+- [agy-usage-widget-WinOS](https://github.com/kindsusu/agy-usage-widget-WinOS) — Windows용 Antigravity CLI(agy) 위젯
+- [lidawake-mac](https://github.com/kindsusu/lidawake-mac) — 맥북 덮개를 닫아도 잠들지 않게 하는 메뉴 막대 앱
+
+## 라이선스
+
+MIT — [LICENSE](LICENSE)
