@@ -118,6 +118,26 @@ private let external = NotchLayout.Screen(
         #expect(codex.minX - agy.maxX == NotchLayout.gap)
     }
 
+    @Test func reusedPIDCannotBlockRegistrationOrReserveSpace() throws {
+        // A login service can inherit yesterday's widget PID without being a Launch Services app.
+        let service = Process()
+        service.executableURL = URL(fileURLWithPath: "/bin/sleep")
+        service.arguments = ["20"]
+        try service.run()
+        defer {
+            if service.isRunning { service.terminate() }
+            service.waitUntilExit()
+        }
+        let pid = service.processIdentifier
+        try #require(pid > 0 && service.isRunning)
+        let running = { (kind: AppKind, pid: Int32) in SharedPlacement.isRunning(pid, kind: kind) }
+        for active in [false, true] {  // clean shutdown or crash
+            let stale = SharedPlacement.encode(.init(leftActive: active, width: 98, pid: pid), for: .claude)
+            #expect(SharedPlacement.mayPublish(stale, for: .claude, pid: getpid(), isRunning: running))
+            #expect(SharedPlacement.leftEntries(stale, before: .codex, isRunning: running).isEmpty)
+        }
+    }
+
     @Test func secondInstanceDoesNotTakeOverTheEntry() {
         let owned = SharedPlacement.encode(.init(leftActive: true, width: 98, pid: 100), for: .codex)
         // A snapshot / fixture run of Codex (pid 200) while the real one (pid 100) is alive: hands off.

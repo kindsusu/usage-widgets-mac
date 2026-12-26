@@ -157,11 +157,20 @@ enum SharedPlacement {
         return store?.dictionaryRepresentation() ?? [:]
     }
 
-    /// The pid is alive and (when Launch Services knows it) runs this app's executable, so a stale pid
-    /// reused after a crash or reboot does not count.
+    /// A service can reuse a widget's PID after reboot. Only a matching executable owns the slot.
     static func isRunning(_ pid: Int32, kind: AppKind) -> Bool {
-        guard pid > 0, pid != getpid(), kill(pid, 0) == 0 || errno == EPERM else { return false }
-        guard let app = NSRunningApplication(processIdentifier: pid) else { return true }
+        guard pid > 0, pid != getpid() else { return false }
+
+        // Works before Launch Services registers the app and for menu bar helpers without an app record.
+        var path = [UInt8](repeating: 0, count: 4 * Int(MAXPATHLEN)) // PROC_PIDPATHINFO_MAXSIZE
+        let length = proc_pidpath(pid, &path, UInt32(path.count))
+        if length > 0 {
+            let executable = String(decoding: path.prefix(Int(length)), as: UTF8.self)
+            return executable.hasSuffix("/" + kind.executableName)
+        }
+
+        // If the kernel path is unavailable, require positive identification here too.
+        guard let app = NSRunningApplication(processIdentifier: pid), !app.isTerminated else { return false }
         return app.executableURL?.lastPathComponent == kind.executableName
     }
 }
